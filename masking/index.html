@@ -40,6 +40,19 @@
   button{font:inherit; cursor:pointer; min-height:2.5rem}
   button:disabled{opacity:.45; cursor:not-allowed}
   .app{max-width:1280px; margin:0 auto; padding:20px 16px 48px}
+  .live-banner{
+    display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px;
+    border:2px solid var(--accent); border-radius:14px; padding:14px 16px;
+    background:var(--panel); box-shadow:var(--shadow); margin:0 0 16px;
+  }
+  .live-banner p{flex:1 1 320px; margin:0; font-size:.9rem; color:var(--sub)}
+  .live-banner p strong{color:var(--ink)}
+  .live-banner a{
+    flex:none; display:inline-flex; align-items:center; justify-content:center;
+    background:var(--accent); color:var(--accent-ink); font-weight:900;
+    border-radius:10px; padding:11px 18px; text-decoration:none; font-size:.95rem;
+  }
+  .live-banner a:hover{text-decoration:underline}
   header.intro{margin:4px 0 16px}
   header.intro h1{font-size:clamp(1.25rem,3.4vw,1.7rem); font-weight:900; margin:0 0 6px; letter-spacing:.01em}
   header.intro p{margin:0; color:var(--sub); font-size:.92rem; max-width:52rem}
@@ -192,6 +205,20 @@
   .drive-file .name{flex:1; min-width:0; word-break:break-all; font-weight:700}
   .drive-file .meta{flex:none; color:var(--sub); font-size:.78rem; text-align:right}
   @media (max-width:560px){ .drive-file{flex-wrap:wrap} .drive-file .meta{text-align:left} }
+  .drive-breadcrumb{display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; margin-top:12px; font-size:.9rem}
+  .drive-breadcrumb button{
+    border:none; background:none; color:var(--accent); font-weight:700;
+    padding:4px 6px; border-radius:6px; min-height:2rem; word-break:break-all; text-align:left;
+  }
+  .drive-breadcrumb button:hover{background:var(--panel)}
+  .drive-breadcrumb button[aria-current="page"]{color:var(--ink); cursor:default}
+  .drive-breadcrumb button[aria-current="page"]:hover{background:none}
+  .drive-breadcrumb .sep{color:var(--sub); flex:none}
+  .drive-file .drive-icon{flex:none; display:inline-flex; align-items:center}
+  .drive-file .drive-icon svg{display:block}
+  .drive-file.is-folder .kind{background:#b26a00}
+  @media (prefers-color-scheme: dark){ .drive-file.is-folder .kind{background:#f9ab00; color:#3a2700} }
+  .drive-file .chev{flex:none; color:var(--sub); font-weight:900}
   .drive-scope-note{background:var(--warn-bg); color:var(--warn-ink); border-radius:10px; padding:10px 14px; font-size:.86rem; margin:10px 0}
   .drive-scope-note p{color:inherit; margin:4px 0}
   .drive-scope-note code{background:transparent; border:none; padding:0; font-size:.92em; word-break:break-all}
@@ -246,6 +273,16 @@
 </head>
 <body>
 <div class="app">
+  <div class="live-banner" id="live-banner" role="note">
+    <p><strong>実働版はGitHub Pages版です。</strong>Muse画面内（埋め込み表示）ではGoogle APIへの接続と認証ポップアップが遮断されるため、Googleドライブからの選択とGoogle OCRは実働版で行ってください。</p>
+    <a href="https://exphyoudou-source.github.io/masking/" target="_blank" rel="noopener noreferrer">実働版を開く（GitHub Pages）</a>
+  </div>
+  <script>
+    /* GitHub Pagesへ反映した際に自己リンクにならないよう、実働版では案内を出さない */
+    if (location.hostname === "exphyoudou-source.github.io") {
+      document.getElementById("live-banner").style.display = "none";
+    }
+  </script>
   <header class="intro">
     <h1>書類の個人情報を自動検出してマスキング</h1>
     <p>サービス等利用計画・基本情報・福祉サービス受給者証などの<strong>氏名・住所（市区町村以降）・電話番号・メールアドレス</strong>を自動で見つけて黒塗りし、PDFで出力します。スキャン書類のOCRは既定で<strong>Google Cloud Vision API</strong>を使い、<strong>書類のページ画像がGoogleへ送信</strong>されます（1ページあたり数円程度の費用がかかる場合があります）。送信したくない場合は、端末内OCRも選べます。</p>
@@ -305,14 +342,15 @@
             <h3>Googleドライブから直接選ぶ</h3>
             <button class="btn small" id="drive-panel-close">閉じる</button>
           </div>
-          <p>設定済みです。入力は不要で、Google認証のあと、この画面の中にドライブのファイル一覧（PDF・画像・Googleドキュメント等）が表示されます。選んだファイルはDrive APIでこの端末へ直接ダウンロードされます。権限は読み取り専用の <code>drive.readonly</code> で、ドライブ内の全ファイル（PDF・画像・Googleドキュメント等）の一覧表示とダウンロードができます。ファイルの作成・変更・削除はできません。マスキング自体は端末内で行われますが、OCRにGoogle OCR（既定）を使う場合は、書類のページ画像がGoogle Cloud Vision APIへ送信されます。</p>
+          <p>設定済みです。入力は不要で、Google認証のあと、この画面の中にドライブのフォルダとファイル（PDF・画像・Googleドキュメント等）が表示されます。フォルダを選ぶと中に入り、上のパンくず（「マイドライブ › フォルダ名」）から前の階層へ戻れます。ファイル名で検索したときはドライブ全体から探します。選んだファイルはDrive APIでこの端末へ直接ダウンロードされます。権限は読み取り専用の <code>drive.readonly</code> で、ドライブ内の全ファイルの一覧表示とダウンロードができます。ファイルの作成・変更・削除はできません。マスキング自体は端末内で行われますが、OCRにGoogle OCR（既定）を使う場合は、書類のページ画像がGoogle Cloud Vision APIへ送信されます。</p>
           <div class="btn-row" style="justify-content:flex-start">
             <button class="btn primary" id="drive-open-btn">ドライブのファイル一覧を開く</button>
           </div>
           <p class="status" id="drive-status" role="status"></p>
           <div id="drive-list-area" class="hidden">
+            <nav class="drive-breadcrumb" id="drive-breadcrumb" aria-label="ドライブのフォルダ階層"></nav>
             <div class="drive-tools">
-              <input type="search" id="drive-search" placeholder="ファイル名で検索" aria-label="ドライブのファイル名で検索" autocomplete="off">
+              <input type="search" id="drive-search" placeholder="ファイル名でドライブ全体を検索" aria-label="ファイル名でドライブ全体を検索" autocomplete="off">
               <div class="segmented drive-filter" id="drive-filter" role="group" aria-label="ファイルの種類で絞り込み">
                 <button data-val="all" aria-pressed="true">すべて</button>
                 <button data-val="pdf" aria-pressed="false">PDF</button>
@@ -326,7 +364,7 @@
             <div class="drive-scope-note hidden" id="drive-scope-note" role="note">
               <p><strong>一覧にファイルが出ない場合（権限の範囲について）</strong></p>
               <p>現在のスコープは読み取り専用の <code>https://www.googleapis.com/auth/drive.readonly</code> です。ドライブ内の全ファイル（PDF・画像・Googleドキュメント等、ゴミ箱内のファイルを除く）の一覧表示とダウンロードができます。ファイルの作成・変更・削除はできません。</p>
-              <p>それでも一覧が空の場合は、検索語・絞り込み（PDF／画像）に合うファイルがないか、認証したアカウントが違う可能性があります。検索語を消して「すべて」に戻し、対象ファイルのあるアカウントで認証し直してください。</p>
+              <p>それでも一覧が空の場合は、検索語・絞り込み（PDF／画像）に合うファイルがないか、認証したアカウントが違う可能性があります。検索語を消して「すべて」に戻し、フォルダを開いて中を探すか、ファイル名で検索してみてください。対象ファイルのあるアカウントで認証し直す必要がある場合もあります。</p>
               <p>以前の権限（<code>drive.file</code>）で同意済みの場合は、Google Cloudの同意画面へ <code>drive.readonly</code> スコープを追加したうえで、認証画面で新しい権限に再同意する必要があります。再同意が済むまでは全ファイルは表示されません。</p>
               <p>それでも使えない場合は、下の「共有リンクで読み込む」か「ファイルを選択する」から書類を読み込んでください。</p>
             </div>
@@ -406,9 +444,10 @@
           <div class="warn ocr-notice" role="note">
             <p><strong>Google OCR（既定）について：</strong>OCRを実行すると、書類のページ画像がGoogle Cloud Vision APIへ送信されて文字認識されます。費用は<strong>1ページあたり数円程度</strong>かかる場合があります。</p>
             <p>Google APIが使えない環境（通信の遮断・APIキーの制限・利用上限など）では、自動で端末内OCRへ切り替えて処理を続け、その旨を画面に表示します。画像を送信したくない場合は「端末内・標準／高精度」を選んでください（端末内OCRは無料で画像は送信されませんが、読み取り精度は低めです）。</p>
-            <label for="vision-api-key">Cloud Vision APIキー（専用キー）</label>
-            <input type="password" id="vision-api-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="専用キーを貼り付けてください">
-            <p>課金対象のキーはページ内に組み込まず、ここへ貼り付けて使います。入力したキーはこのタブの中だけに保持され、保存されません（ページを閉じると消えます）。Google Cloud側では、キーにVision APIのみのAPI制限と、利用するドメイン（GitHub Pages版なら <code>https://exphyoudou-source.github.io/*</code>）のHTTPリファラー制限を掛けてください。</p>
+            <p id="vision-config-status" role="status">設定ファイル（<code>vision-config.json</code>）を読み込んでいます…</p>
+            <label for="vision-api-key">Cloud Vision APIキー（通常は入力不要）</label>
+            <input type="password" id="vision-api-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="設定ファイルが無い場合だけ専用キーを貼り付けてください">
+            <p>GitHub Pages版では、このページと同じ場所にある設定ファイル <code>vision-config.json</code>（<code>{"visionApiKey":"..."}</code>）を自動で読み込み、そのキーをGoogle OCRに使います。入力は不要です。上の欄にキーを貼り付けた場合は、そちらが優先され、このタブの中だけに保持されます（保存されません）。設定ファイルはページのURLを知っている人からも読めるため、Google Cloud側でキーにVision APIのみのAPI制限と、利用するドメイン（GitHub Pages版なら <code>https://exphyoudou-source.github.io/*</code>）のHTTPリファラー制限を必ず掛けてください。</p>
           </div>
           <div class="warn hidden" id="ocr-fallback-note" role="alert"></div>
           <p class="status" id="file-status" role="status"></p>
@@ -2150,16 +2189,28 @@ function startDriveList(){
 }
 $("drive-open-btn").addEventListener("click", startDriveList);
 
-/* Drive APIでファイル一覧を取得し、アプリ内のリストから選べるようにする。
+/* Drive APIでフォルダ階層を取得し、アプリ内のリストから選べるようにする。
    Pickerの埋め込み画面は、表示環境によって「このコンテンツはブロック
    されました」となり開けないため使わない。
+   Googleドライブと同じく、フォルダを選ぶと中に入り、パンくずで戻れる。
+   ファイル名で検索したときだけ、ドライブ全体から探す。
    スコープ drive.readonly（読み取り専用）で、ドライブ内の全ファイル
    （ゴミ箱内を除く）の一覧表示とダウンロードができる。 */
+var DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder";
 var driveFiles = [];
 var driveNextPageToken = null;
 var driveFilter = "all";
 var driveListLoading = false;
+var driveListPending = false;
 var driveSearchTimer = null;
+/* 現在の階層（先頭がマイドライブ）。パンくずはこの並びで表示する */
+var driveFolderStack = [{ id: "root", name: "マイドライブ" }];
+function currentDriveFolder(){
+  return driveFolderStack[driveFolderStack.length - 1];
+}
+function isDriveFolder(file){
+  return file && file.mimeType === DRIVE_FOLDER_MIME;
+}
 function driveMimeClause(filter){
   var googleDocs = "mimeType = 'application/vnd.google-apps.document'" +
     " or mimeType = 'application/vnd.google-apps.spreadsheet'" +
@@ -2169,6 +2220,7 @@ function driveMimeClause(filter){
   return "(mimeType = 'application/pdf' or mimeType contains 'image/' or " + googleDocs + ")";
 }
 function driveFileKind(mimeType){
+  if (mimeType === DRIVE_FOLDER_MIME) return "フォルダ";
   if (mimeType === "application/pdf") return "PDF";
   if (/^image\//.test(mimeType || "")) return "画像";
   if (mimeType === "application/vnd.google-apps.document") return "ドキュメント";
@@ -2189,13 +2241,77 @@ function formatDriveMeta(file){
   }
   return parts.join(" / ");
 }
+var DRIVE_FOLDER_ICON =
+  '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+  '<path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h4l2.2 2.6a1 1 0 0 0 .76.4H19.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5v-12Z" fill="#f9ab00"/>' +
+  '<path d="M3 9.2h18v8.3a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5V9.2Z" fill="#fbc02d"/></svg>';
+function renderDriveBreadcrumb(){
+  var nav = $("drive-breadcrumb");
+  nav.innerHTML = "";
+  driveFolderStack.forEach(function(folder, i){
+    if (i > 0){
+      var sep = document.createElement("span");
+      sep.className = "sep";
+      sep.setAttribute("aria-hidden", "true");
+      sep.textContent = "›";
+      nav.appendChild(sep);
+    }
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = folder.name || "（名前なし）";
+    if (i === driveFolderStack.length - 1){
+      btn.setAttribute("aria-current", "page");
+    } else {
+      btn.setAttribute("aria-label", "「" + (folder.name || "（名前なし）") + "」へ戻る");
+    }
+    btn.addEventListener("click", function(){
+      if (i === driveFolderStack.length - 1 && !$("drive-search").value.trim()) return;
+      /* パンくずを選んだら、その階層まで戻って表示し直す（検索は解除） */
+      driveFolderStack = driveFolderStack.slice(0, i + 1);
+      $("drive-search").value = "";
+      fetchDriveFiles(false);
+    });
+    nav.appendChild(btn);
+  });
+  if ($("drive-search").value.trim()){
+    var sep2 = document.createElement("span");
+    sep2.className = "sep";
+    sep2.setAttribute("aria-hidden", "true");
+    sep2.textContent = "›";
+    nav.appendChild(sep2);
+    var current = document.createElement("span");
+    current.textContent = "検索結果（ドライブ全体）";
+    current.setAttribute("aria-current", "page");
+    current.style.fontWeight = "700";
+    nav.appendChild(current);
+  }
+}
+function openDriveFolder(file){
+  if ($("drive-search").value.trim()){
+    /* 検索結果から開いた場合は、階層の途中が分からないため
+       マイドライブ直下としてパンくずを作り直す */
+    driveFolderStack = [driveFolderStack[0], { id: file.id, name: file.name || "（名前なし）" }];
+    $("drive-search").value = "";
+  } else {
+    driveFolderStack.push({ id: file.id, name: file.name || "（名前なし）" });
+  }
+  fetchDriveFiles(false);
+}
 function renderDriveFiles(){
+  renderDriveBreadcrumb();
   var list = $("drive-list");
   list.innerHTML = "";
   driveFiles.forEach(function(file){
+    var folder = isDriveFolder(file);
     var li = document.createElement("li");
     var btn = document.createElement("button");
-    btn.className = "drive-file";
+    btn.className = "drive-file" + (folder ? " is-folder" : "");
+    if (folder){
+      var icon = document.createElement("span");
+      icon.className = "drive-icon";
+      icon.innerHTML = DRIVE_FOLDER_ICON;
+      btn.appendChild(icon);
+    }
     var kind = document.createElement("span");
     kind.className = "kind";
     kind.textContent = driveFileKind(file.mimeType);
@@ -2208,18 +2324,38 @@ function renderDriveFiles(){
     btn.appendChild(kind);
     btn.appendChild(name);
     btn.appendChild(meta);
+    if (folder){
+      var chev = document.createElement("span");
+      chev.className = "chev";
+      chev.setAttribute("aria-hidden", "true");
+      chev.textContent = "›";
+      btn.appendChild(chev);
+      btn.setAttribute("aria-label", "フォルダ「" + (file.name || "（名前なし）") + "」を開く");
+    }
     btn.addEventListener("click", function(){
-      downloadDriveFile(file.id, file.name || "drive-file", file.mimeType || "");
+      if (folder) openDriveFolder(file);
+      else downloadDriveFile(file.id, file.name || "drive-file", file.mimeType || "");
     });
     li.appendChild(btn);
     list.appendChild(li);
   });
   $("drive-more-row").classList.toggle("hidden", !driveNextPageToken);
-  /* 0件のときは、絞り込み・アカウント・再同意の確認事項を明示する */
-  $("drive-scope-note").classList.toggle("hidden", driveFiles.length > 0);
+  /* 0件のときは、絞り込み・アカウント・再同意の確認事項を明示する。
+     ただしサブフォルダが空なだけの場合は権限の問題ではないため出さない */
+  var searching = !!$("drive-search").value.trim();
+  $("drive-scope-note").classList.toggle("hidden",
+    driveFiles.length > 0 || searching || driveFolderStack.length > 1);
+}
+function escapeDriveQueryValue(value){
+  return String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
 function fetchDriveFiles(append){
-  if (driveListLoading) return;
+  if (driveListLoading){
+    /* 読み込み中にフォルダ移動・検索・パンくず操作があったら、
+       終わってから最新の階層・条件で読み直す */
+    if (!append) driveListPending = true;
+    return;
+  }
   if (!driveAccessToken){
     setDriveStatus("先に「ドライブのファイル一覧を開く」を押して、Google認証を完了してください。", true);
     return;
@@ -2227,16 +2363,28 @@ function fetchDriveFiles(append){
   driveListLoading = true;
   $("drive-more-btn").disabled = true;
   $("drive-list-area").classList.remove("hidden");
+  renderDriveBreadcrumb();
   hideDriveError();
-  setDriveStatus("ドライブのファイル一覧を読み込んでいます…");
   var search = $("drive-search").value.trim();
-  var q = "trashed = false and " + driveMimeClause(driveFilter);
+  var folder = currentDriveFolder();
+  setDriveStatus(search
+    ? "ドライブ全体から「" + search + "」を検索しています…"
+    : "「" + folder.name + "」の中を読み込んでいます…");
+  /* フォルダは絞り込み（PDF／画像）に関係なく常に出す（中へ入って探せるように）。
+     検索中は階層を問わずドライブ全体から、フォルダも含めて探す */
+  var q = "trashed = false and (mimeType = '" + DRIVE_FOLDER_MIME +
+    "' or " + driveMimeClause(driveFilter) + ")";
   if (search){
-    q += " and name contains '" + search.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'";
+    q += " and name contains '" + escapeDriveQueryValue(search) + "'";
+  } else if (folder.id === "root"){
+    /* マイドライブ直下。自分宛てに共有された項目もここで拾えるようにする */
+    q += " and ('root' in parents or sharedWithMe = true)";
+  } else {
+    q += " and '" + escapeDriveQueryValue(folder.id) + "' in parents";
   }
   var params = new URLSearchParams({
     q: q,
-    orderBy: "modifiedTime desc",
+    orderBy: search ? "modifiedTime desc" : "folder,name",
     pageSize: "100",
     fields: "nextPageToken,files(id,name,mimeType,modifiedTime,size)",
     spaces: "drive",
@@ -2268,10 +2416,23 @@ function fetchDriveFiles(append){
     driveFiles = append ? driveFiles.concat(files) : files;
     driveNextPageToken = data.nextPageToken || null;
     renderDriveFiles();
+    var folderCount = driveFiles.filter(isDriveFolder).length;
+    var fileCount = driveFiles.length - folderCount;
     if (driveFiles.length){
-      setDriveStatus(driveFiles.length + "件を表示しています（更新日時の新しい順。" +
-        "ドライブ内の全ファイルが対象です）。" +
-        "ファイルを選ぶと読み込みます。");
+      setDriveStatus(search
+        ? "検索結果" + driveFiles.length + "件（フォルダ" + folderCount + "件・ファイル" + fileCount +
+          "件、ドライブ全体・更新日時の新しい順）を表示しています。" +
+          "フォルダを選ぶと中に入り、ファイルを選ぶと読み込みます。検索を消すと「" +
+          folder.name + "」の表示に戻ります。"
+        : "「" + folder.name + "」の中にフォルダ" + folderCount + "件・ファイル" + fileCount +
+          "件を表示しています（名前順）。フォルダを選ぶと中に入り、" +
+          "上のパンくずで前の階層へ戻れます。ファイルを選ぶと読み込みます。");
+    } else if (search){
+      setDriveStatus("「" + search + "」に合うフォルダ・ファイルがドライブ全体で見つかりませんでした。" +
+        "検索語や絞り込みを変えてみてください。", true);
+    } else if (driveFolderStack.length > 1){
+      setDriveStatus("「" + folder.name + "」の中には、条件に合うフォルダ・ファイルがありません。" +
+        "絞り込みを「すべて」に戻すか、上のパンくずで前の階層へ戻ってください。", true);
     } else {
       setDriveStatus("条件に合うファイルが見つかりませんでした。" +
         "検索語や絞り込みを変えるか、下の権限についての説明をご確認ください。", true);
@@ -2290,6 +2451,10 @@ function fetchDriveFiles(append){
   }).then(function(){
     driveListLoading = false;
     $("drive-more-btn").disabled = false;
+    if (driveListPending){
+      driveListPending = false;
+      fetchDriveFiles(false);
+    }
   });
 }
 $("drive-search").addEventListener("input", function(){
@@ -2536,12 +2701,63 @@ var OCR_STATUS_LABEL = {
 };
 var OCR_STAGE_LABEL = { init: "①エンジン準備", prepare: "②画像の前処理", recognize: "③文字認識", detect: "④個人情報の検出" };
 /* 既定はGoogle Cloud Vision API（DOCUMENT_TEXT_DETECTION）。
-   課金対象のAPIキーはページ内に組み込まない（公開ページを開いた人に
-   抜き取られて悪用されるおそれがあるため）。利用者が専用キーを画面の
-   入力欄へ貼り付け、このタブの中だけに保持して使う。
+   APIキーはページ内には組み込まず、このページと同じ場所にある
+   設定ファイル vision-config.json（{"visionApiKey":"..."}）を
+   読み込んで使う（GitHub Pages版の方式）。設定ファイルが無い環境では、
+   画面の入力欄へ貼り付けたキーをこのタブの中だけに保持して使う
+   （手入力が設定ファイルより優先）。
    APIが使えない環境では端末内OCR（Tesseract）へ自動でフォールバックし、
    その旨を画面に表示する。 */
 var visionApiKey = "";
+var visionConfigKey = "";
+var visionConfigPromise = null;
+var visionConfigLoaded = false;
+function updateVisionConfigStatus(){
+  var el = $("vision-config-status");
+  if (!el) return;
+  var manual = $("vision-api-key").value.trim();
+  if (manual){
+    el.textContent = "手入力のCloud Vision APIキーを使用します（設定ファイルより優先。このタブの中だけに保持され、保存されません）。";
+  } else if (visionConfigKey){
+    el.textContent = "設定ファイル（vision-config.json）からCloud Vision APIキーを読み込み済みです。入力は不要で、そのままGoogle OCRを使えます。";
+  } else if (visionConfigLoaded){
+    el.textContent = "設定ファイル（vision-config.json）が見つかりませんでした。GitHub Pages版ではページと同じ場所に置くと自動で読み込みます。それ以外の場合は、下の欄に専用キーを貼り付けてください。";
+  } else {
+    el.textContent = "設定ファイル（vision-config.json）を読み込んでいます…";
+  }
+}
+/* ページと同じ場所の vision-config.json を読む。見つからない・読めない
+   場合は失敗として扱わず、手入力に切り替えられる状態で解決する
+   （このPromiseは決してrejectしない）。 */
+function loadVisionConfig(){
+  if (visionConfigKey) return Promise.resolve(visionConfigKey);
+  if (visionConfigPromise) return visionConfigPromise;
+  visionConfigPromise = fetch("vision-config.json", {
+    cache: "no-store",
+    credentials: "same-origin"
+  }).then(function(res){
+    if (!res.ok) throw new Error("vision-config.json: HTTP " + res.status);
+    return res.text();
+  }).then(function(text){
+    var cfg = JSON.parse(text);
+    var key = cfg && typeof cfg.visionApiKey === "string" ? cfg.visionApiKey.trim() : "";
+    if (!key && cfg && typeof cfg.apiKey === "string") key = cfg.apiKey.trim();
+    if (key){
+      visionConfigKey = key;
+      if (!$("vision-api-key").value.trim()) visionApiKey = key;
+    }
+    return visionConfigKey;
+  }).catch(function(){
+    return "";
+  }).then(function(key){
+    visionConfigLoaded = true;
+    visionConfigPromise = null;
+    updateVisionConfigStatus();
+    return key;
+  });
+  return visionConfigPromise;
+}
+loadVisionConfig();
 var VISION_CFG = { label: "Google", maxWidth: 2200, maxHeight: 3200, recognizeTimeout: 60000 };
 var ocrEngine = "vision"; /* vision | local */
 var ocrMode = "fast";     /* 端末内OCRのサブモード：fast | accurate */
@@ -3126,7 +3342,14 @@ async function recognizeVision(prepared){
   ocrLastProgressAt = Date.now();
   ocrCurrentRecognizeTimeout = VISION_CFG.recognizeTimeout;
   if (!visionApiKey){
-    throw visionError("Google OCRのAPIキーが入力されていません。OCRボタンの下の入力欄に、専用のCloud Vision APIキーを貼り付けてから再実行してください。");
+    /* 設定ファイルの読み込みが終わる前にOCRが始まった場合に備え、
+       vision-config.json の取得完了を待ってから判定する
+       （前回見つからなかった場合も、ここで一度読み直す） */
+    setOcrStage("recognize", "active", "設定ファイル（vision-config.json）からAPIキーを読み込んでいます…");
+    await loadVisionConfig();
+  }
+  if (!visionApiKey){
+    throw visionError("Google OCRのAPIキーがありません。ページと同じ場所の設定ファイル vision-config.json（{\"visionApiKey\":\"...\"}）が読み込めなかったため、OCRボタンの下の入力欄に専用のCloud Vision APIキーを貼り付けてから再実行してください。");
   }
   setOcrStage("recognize", "active", "書類画像をGoogle Cloud Vision APIへ送信して文字認識しています…");
   var base64 = prepared.canvas.toDataURL("image/jpeg", 0.92).split(",")[1];
@@ -3444,9 +3667,14 @@ function setOcrSelection(sel){
   });
 }
 $("vision-api-key").addEventListener("input", function(){
-  visionApiKey = this.value.trim();
-  if (visionApiKey){
+  var manual = this.value.trim();
+  /* 手入力が設定ファイルより優先。空欄に戻したら設定ファイルのキーへ戻る */
+  visionApiKey = manual || visionConfigKey;
+  updateVisionConfigStatus();
+  if (manual){
     setStatus("file-status", "Cloud Vision APIキーを入力しました（このタブの中だけに保持され、保存されません）。「全ページOCRで検出」を押すとGoogle OCRで読み取ります。");
+  } else if (visionConfigKey){
+    setStatus("file-status", "設定ファイル（vision-config.json）のCloud Vision APIキーに戻しました。「全ページOCRで検出」を押すとGoogle OCRで読み取ります。");
   }
 });
 $("ocr-mode").querySelectorAll("button").forEach(function(b){
