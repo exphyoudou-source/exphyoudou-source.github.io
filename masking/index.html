@@ -159,6 +159,16 @@
   .det-item button{flex:none}
   .cand-item{border-style:dashed; border-color:#e65100; background:var(--panel)}
   .cand-item .tag{background:#fff !important; color:#e65100; border:1.5px dashed #e65100}
+  .det-item .src-badge{
+    flex:none; font-size:.72rem; font-weight:900; color:#006064;
+    border:1.5px dashed #00838f; border-radius:6px; padding:1px 7px; background:var(--panel);
+  }
+  @media (prefers-color-scheme: dark){ .det-item .src-badge{color:#80deea; border-color:#4dd0e1} }
+  .gemini-result{
+    border:1px solid var(--line); border-radius:10px; padding:10px 14px;
+    background:var(--panel); font-size:.88rem; margin:10px 0 0;
+  }
+  .gemini-result p{margin:4px 0}
   .cand-note{font-size:.85rem; color:var(--sub); margin:0 0 8px}
 
   .text-grid{display:grid; grid-template-columns:1fr 1fr; gap:14px}
@@ -285,7 +295,7 @@
   </script>
   <header class="intro">
     <h1>書類の個人情報を自動検出してマスキング</h1>
-    <p>サービス等利用計画・基本情報・福祉サービス受給者証などの<strong>氏名・住所（市区町村以降）・電話番号・メールアドレス</strong>を自動で見つけて黒塗りし、PDFで出力します。スキャン書類のOCRは既定で<strong>Google Cloud Vision API</strong>を使い、<strong>書類のページ画像がGoogleへ送信</strong>されます（1ページあたり数円程度の費用がかかる場合があります）。送信したくない場合は、端末内OCRも選べます。</p>
+    <p>サービス等利用計画・基本情報・福祉サービス受給者証などの<strong>氏名・住所（市区町村以降）・電話番号・メールアドレス</strong>を自動で見つけて黒塗りし、PDFで出力します。スキャン書類のOCRは既定で<strong>Google Cloud Vision API</strong>を使い、<strong>書類のページ画像がGoogleへ送信</strong>されます。続けて、OCRで読み取った<strong>テキスト（行の一覧）だけ</strong>を<strong>Gemini API</strong>へ送って個人情報を意味から二次判定し、ルール検出と合わせて隠します（座標は送りません）。どちらも有料APIで、送信内容がモデルの学習に使われることはありません。費用の目安は<strong>1ページあたり合計1円未満程度</strong>です。送信したくない場合は、端末内OCRも選べます（その場合はGemini二次判定も実行しません）。</p>
   </header>
 
   <div class="tabs" role="tablist" aria-label="入力方法">
@@ -297,6 +307,12 @@
     <aside class="panel settings" aria-label="マスキング設定">
       <h2>検出する項目</h2>
       <div id="type-toggles"></div>
+
+      <h2>Gemini二次判定</h2>
+      <button class="switch-row" id="gemini-toggle" role="switch" aria-checked="true">
+        <span class="lbl">Geminiで二次判定する</span><span class="track" aria-hidden="true"></span>
+      </button>
+      <p class="hint">Google OCRのあと、読み取った行テキストだけ（座標は含みません）をGeminiへ送り、家族・緊急連絡先・主治医・担当者の氏名など、ルールでは拾いにくい個人情報を追加で検出します。端末内OCRを選んだときは実行しません。Gemini検出の箇所は検出結果一覧で「Gemini」と表示され、ワンクリックで除外できます。</p>
 
       <h2>住所の残し方</h2>
       <div class="segmented" id="address-keep" role="group" aria-label="住所の残し方">
@@ -342,7 +358,7 @@
             <h3>Googleドライブから直接選ぶ</h3>
             <button class="btn small" id="drive-panel-close">閉じる</button>
           </div>
-          <p>設定済みです。入力は不要で、Google認証のあと、この画面の中にドライブのフォルダとファイル（PDF・画像・Googleドキュメント等）が表示されます。フォルダを選ぶと中に入り、上のパンくず（「マイドライブ › フォルダ名」）から前の階層へ戻れます。ファイル名で検索したときはドライブ全体から探します。選んだファイルはDrive APIでこの端末へ直接ダウンロードされます。権限は読み取り専用の <code>drive.readonly</code> で、ドライブ内の全ファイルの一覧表示とダウンロードができます。ファイルの作成・変更・削除はできません。マスキング自体は端末内で行われますが、OCRにGoogle OCR（既定）を使う場合は、書類のページ画像がGoogle Cloud Vision APIへ送信されます。</p>
+          <p>設定済みです。入力は不要で、Google認証のあと、この画面の中にドライブのフォルダとファイル（PDF・画像・Googleドキュメント等）が表示されます。フォルダを選ぶと中に入り、上のパンくず（「マイドライブ › フォルダ名」）から前の階層へ戻れます。ファイル名で検索したときはドライブ全体から探します。選んだファイルはDrive APIでこの端末へ直接ダウンロードされます。権限は読み取り専用の <code>drive.readonly</code> で、ドライブ内の全ファイルの一覧表示とダウンロードができます。ファイルの作成・変更・削除はできません。マスキング自体は端末内で行われますが、OCRにGoogle OCR（既定）を使う場合は、書類のページ画像がGoogle Cloud Vision APIへ、続くGemini二次判定ではOCRテキスト（行の一覧）がGemini APIへ送信されます（どちらも有料APIで学習には使われません）。</p>
           <div class="btn-row" style="justify-content:flex-start">
             <button class="btn primary" id="drive-open-btn">ドライブのファイル一覧を開く</button>
           </div>
@@ -442,12 +458,21 @@
             <button class="btn navy" id="pdf-btn">マスキング済みPDFを出力</button>
           </div>
           <div class="warn ocr-notice" role="note">
-            <p><strong>Google OCR（既定）について：</strong>OCRを実行すると、書類のページ画像がGoogle Cloud Vision APIへ送信されて文字認識されます。費用は<strong>1ページあたり数円程度</strong>かかる場合があります。</p>
-            <p>Google APIが使えない環境（通信の遮断・APIキーの制限・利用上限など）では、自動で端末内OCRへ切り替えて処理を続け、その旨を画面に表示します。画像を送信したくない場合は「端末内・標準／高精度」を選んでください。端末内OCRでは、OCRエンジンと日本語データ（標準・約2MB／高精度・約16MB）をCDN（jsDelivr）からダウンロードしますが、<strong>書類画像自体は送信されません</strong>（無料ですが、読み取り精度は低めです）。</p>
+            <p><strong>Google OCR＋Gemini二次判定（既定）について：</strong>OCRを実行すると、書類のページ画像がGoogle Cloud Vision APIへ送信されて文字認識されます。続けて、読み取った<strong>行テキストの一覧だけ</strong>（座標は含みません。全ページ分をまとめて1リクエスト）をGemini API（gemini-3.1-flash-lite）へ送り、個人情報を意味から二次判定します。どちらも<strong>有料API</strong>で、送信した画像・テキストがモデルの<strong>学習に使われることはありません</strong>。費用の目安は<strong>1ページあたり合計1円未満程度</strong>です。二次判定は左の設定「Geminiで二次判定する」でオフにできます。</p>
+            <p>Google APIが使えない環境（通信の遮断・APIキーの制限・利用上限など）では、自動で端末内OCRへ切り替えて処理を続け、その旨を画面に表示します。端末内OCRへ切り替わったページと、「端末内・標準／高精度」を選んだ場合は、テキストがGoogleへ送られることになるため<strong>Gemini二次判定は実行しません</strong>。画像を送信したくない場合は「端末内・標準／高精度」を選んでください。端末内OCRでは、OCRエンジンと日本語データ（標準・約2MB／高精度・約16MB）をCDN（jsDelivr）からダウンロードしますが、<strong>書類画像自体は送信されません</strong>（無料ですが、読み取り精度は低めです）。</p>
             <p id="vision-config-status" role="status">設定ファイル（<code>vision-config.json</code>）を読み込んでいます…</p>
             <label for="vision-api-key">Cloud Vision APIキー（通常は入力不要）</label>
             <input type="password" id="vision-api-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="設定ファイルが無い場合だけ専用キーを貼り付けてください">
-            <p>GitHub Pages版では、このページと同じ場所にある設定ファイル <code>vision-config.json</code>（<code>{"visionApiKey":"..."}</code>）を自動で読み込み、そのキーをGoogle OCRに使います。入力は不要です。上の欄にキーを貼り付けた場合は、そちらが優先され、このタブの中だけに保持されます（保存されません）。設定ファイルはページのURLを知っている人からも読めるため、Google Cloud側でキーにVision APIのみのAPI制限と、利用するドメイン（GitHub Pages版なら <code>https://exphyoudou-source.github.io/*</code>）のHTTPリファラー制限を必ず掛けてください。</p>
+            <p id="gemini-config-status" role="status">Gemini二次判定の設定を確認しています…</p>
+            <label for="gemini-api-key">Gemini APIキー（この欄に入力して端末内に保存）</label>
+            <input type="password" id="gemini-api-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Gemini APIキーを貼り付けてください（このブラウザに保存されます）">
+            <div class="btn-row hidden" id="gemini-key-saved-row" style="justify-content:flex-start">
+              <span class="chip" id="gemini-key-saved-label">このブラウザに保存済みです（次回以降、自動で使います）</span>
+              <button class="btn small" id="gemini-key-delete-btn" type="button">保存したGeminiキーを消す</button>
+            </div>
+            <p><strong>Geminiキーは公開ファイルに置かず、この欄に入力して端末内に保存してください。</strong>Gemini APIの認証キーにはHTTPリファラー制限を付けられないため、ページのURLを知っている人から読める設定ファイル <code>vision-config.json</code> に置くと、第三者に使われるおそれがあります。上の欄に入力したキーはこのブラウザの localStorage に保存され、次回以降は自動で使われます（サーバーへは送信されません。ただし、同じブラウザ・同じプロファイルを使う人や、このページ上で動くスクリプトからは読み取れる保存方法です。共有パソコンでは使わず、不要になったら「保存したGeminiキーを消す」で削除してください）。キーが無い場合は二次判定をスキップし、従来のルール検出だけで処理を続けます（その旨を画面に表示します）。</p>
+            <p>GitHub Pages版では、このページと同じ場所にある設定ファイル <code>vision-config.json</code>（<code>{"visionApiKey":"..."}</code>）を自動で読み込み、<code>visionApiKey</code> をGoogle OCRに使います。入力は不要です。上のVision用キー欄に貼り付けた場合は、そちらが優先され、このタブの中だけに保持されます（保存されません）。設定ファイルはページのURLを知っている人からも読めるため、Google Cloud側でVisionキーにCloud Vision APIのみのAPI制限と、利用するドメイン（GitHub Pages版なら <code>https://exphyoudou-source.github.io/*</code>）のHTTPリファラー制限を必ず掛けてください。</p>
+            <div class="gemini-result hidden" id="gemini-result" role="status"></div>
           </div>
           <div class="warn hidden" id="ocr-fallback-note" role="alert"></div>
           <p class="status" id="file-status" role="status"></p>
@@ -462,6 +487,7 @@
               <li data-stage="prepare"><span class="stage-name">②画像の前処理</span><span class="stage-detail"></span></li>
               <li data-stage="recognize"><span class="stage-name">③文字認識</span><span class="stage-detail"></span></li>
               <li data-stage="detect"><span class="stage-name">④個人情報の検出</span><span class="stage-detail"></span></li>
+              <li data-stage="gemini"><span class="stage-name">⑤Gemini二次判定</span><span class="stage-detail"></span></li>
             </ol>
             <ul class="ocr-log hidden" id="ocr-log"></ul>
             <p class="hint" id="ocr-progress-note"></p>
@@ -522,7 +548,7 @@
         <ul>
           <li>自動検出は完全ではありません。出力前に、色分け表示と検出結果の一覧で必ず目視確認してください。氏名は「氏名」などのラベル・「様」付き表記・「追加で隠す言葉」から検出します。表形式の書類では、ラベルの右・下にある文字列をまとめて隠します。確信が持てなかった箇所は「候補（ラベル周辺）」に表示されるので、必要なものは「隠す」を押してください。</li>
           <li>出力PDFはページを画像化して作成するため、黒塗りの下に元の文字データは残りません。</li>
-          <li>OCRは全ページを順に読み取ります。既定のGoogle OCR（Cloud Vision API）では書類のページ画像がGoogleへ送信され、1ページあたり数円程度の費用がかかる場合があります。Google APIが使えない環境では自動で端末内OCRへ切り替わり、その旨が表示されます。端末内OCRではエンジンと日本語データをCDNからダウンロードしますが、書類画像は送信されません。どちらの方式でも検出漏れがないか目視確認してください。失敗したページがある場合は、理由が画面に表示されます。</li>
+          <li>OCRは全ページを順に読み取ります。既定のGoogle OCR（Cloud Vision API）では書類のページ画像がGoogleへ送信され、続くGemini二次判定ではOCRテキスト（行の一覧だけ。座標は送りません）がGemini APIへ送信されます。どちらも有料APIで学習には使われず、費用の目安は1ページあたり合計1円未満程度です。Google APIが使えない環境では自動で端末内OCRへ切り替わり、その旨が表示されます。端末内OCRではエンジンと日本語データをCDNからダウンロードしますが、書類画像は送信されず、Gemini二次判定も実行しません。どちらの方式でも検出漏れがないか目視確認してください。失敗したページがある場合は、理由が画面に表示されます。</li>
         </ul>
       </footer>
     </main>
@@ -1303,13 +1329,14 @@ var TYPES = [
   { key:"birth",   label:"生年月日・年齢",             color:"#ad1457" },
   { key:"number",  label:"受給者証番号・各種番号",     color:"#37474f" }
 ];
-var TYPE_LABEL = { custom:"追加語句", manual:"手動" };
-var TYPE_COLOR = { custom:"#e65100", manual:"#212121" };
+var TYPE_LABEL = { custom:"追加語句", manual:"手動", personal:"個人情報" };
+var TYPE_COLOR = { custom:"#e65100", manual:"#212121", personal:"#00838f" };
 TYPES.forEach(function(t){ TYPE_LABEL[t.key] = t.label.split("（")[0]; TYPE_COLOR[t.key] = t.color; });
 
 var settings = {
   name:true, address:true, phone:true, email:true, postal:true, birth:true, number:true,
-  addressKeep:"city", maskStyle:"black", colorPreview:true, customWords:[]
+  addressKeep:"city", maskStyle:"black", colorPreview:true, customWords:[],
+  gemini:true /* Gemini二次判定（既定ON。キーが無い場合・端末内OCR時は実行しない） */
 };
 var doc = null; /* { name, pages:[{canvas,w,h,items,detections,manual}] } */
 var currentPage = 0;
@@ -1351,6 +1378,14 @@ $("color-preview").addEventListener("click", function(){
   settings.colorPreview = !settings.colorPreview;
   this.setAttribute("aria-checked", String(settings.colorPreview));
   drawPreview();
+});
+$("gemini-toggle").addEventListener("click", function(){
+  settings.gemini = !settings.gemini;
+  this.setAttribute("aria-checked", String(settings.gemini));
+  if (typeof updateGeminiConfigStatus === "function") updateGeminiConfigStatus();
+  /* オフの間は取り込み済みのGemini検出もマスクから外れる（再度オンにすると戻る）。
+     次回OCRでも二次判定は実行しない */
+  if (doc) refreshAll();
 });
 var customTimer = null;
 $("custom-words").addEventListener("input", function(){
@@ -1564,6 +1599,47 @@ function detectPage(page, pageIdx){
     }
   });
 
+  /* 6) Gemini二次判定の結果を合併する（ルール検出とどちらかが拾えば隠す）。
+     ルール検出と重なる場合は範囲を足し合わせて広い方まで隠し、部分漏れを防ぐ */
+  if (settings.gemini && page.geminiDetections && page.geminiDetections.length){
+    page.geminiDetections.forEach(function(g){
+      if (settings[g.type] === false) return;
+      var entry = {
+        id: g.id, page: pageIdx, type: g.type, text: g.text,
+        rect: { x: g.rect.x, y: g.rect.y, w: g.rect.w, h: g.rect.h },
+        rects: entryRects(g).map(function(r){ return { x: r.x, y: r.y, w: r.w, h: r.h }; }),
+        enabled: true, source: "gemini",
+        geminiCategory: g.geminiCategory, lineId: g.lineId, wholeLine: !!g.wholeLine
+      };
+      var hit = null;
+      for (var i = 0; i < dets.length; i++){
+        if (entriesOverlapRatio(dets[i], entry) > 0.25){ hit = dets[i]; break; }
+      }
+      if (!hit){
+        dets.push(entry);
+      } else {
+        entryRects(entry).forEach(function(r){
+          var covered = entryRects(hit).some(function(hr){ return rectOverlapRatio(hr, r) > 0.85; });
+          if (!covered) hit.rects = entryRects(hit).concat([r]);
+        });
+        var all = entryRects(hit);
+        var x1 = Math.min.apply(null, all.map(function(r){ return r.x; }));
+        var y1 = Math.min.apply(null, all.map(function(r){ return r.y; }));
+        var x2 = Math.max.apply(null, all.map(function(r){ return r.x + r.w; }));
+        var y2 = Math.max.apply(null, all.map(function(r){ return r.y + r.h; }));
+        hit.rect = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+        hit.source = hit.source === "gemini" ? "gemini" : "rule+gemini";
+        hit.geminiCategory = entry.geminiCategory;
+        hit.lineId = entry.lineId;
+        if (entry.wholeLine) hit.wholeLine = true;
+      }
+    });
+    /* Geminiが確定させた箇所と重なる候補は不要になる */
+    cands = cands.filter(function(c){
+      return !dets.some(function(d){ return entriesOverlapRatio(d, c) > 0.35; });
+    });
+  }
+
   dets.sort(function(x,y){ return (x.rect.y - y.rect.y) || (x.rect.x - y.rect.x); });
   cands.sort(function(x,y){ return (x.rect.y - y.rect.y) || (x.rect.x - y.rect.x); });
   return { detections: dets, candidates: cands.slice(0, 40) };
@@ -1574,9 +1650,13 @@ function candidateKey(c){
 }
 function detectDocument(){
   var disabledKeys = {};
+  var disabledRects = [];
   doc.pages.forEach(function(p){
     (p.detections || []).forEach(function(d){
-      if (!d.enabled) disabledKeys[d.page + "|" + d.type + "|" + d.text + "|" + Math.round(d.rect.x) + "," + Math.round(d.rect.y)] = true;
+      if (!d.enabled){
+        disabledKeys[d.page + "|" + d.type + "|" + d.text + "|" + Math.round(d.rect.x) + "," + Math.round(d.rect.y)] = true;
+        disabledRects.push(d);
+      }
     });
   });
   doc.pages.forEach(function(p, i){
@@ -1584,7 +1664,10 @@ function detectDocument(){
     p.detections = result.detections;
     p.detections.forEach(function(d){
       var k = d.page + "|" + d.type + "|" + d.text + "|" + Math.round(d.rect.x) + "," + Math.round(d.rect.y);
-      if (disabledKeys[k]) d.enabled = false;
+      /* Gemini合併で範囲が広がるとキーが変わるため、位置の重なりでも除外状態を引き継ぐ */
+      if (disabledKeys[k] || disabledRects.some(function(old){
+        return old.page === d.page && old.type === d.type && entriesOverlapRatio(old, d) > 0.5;
+      })) d.enabled = false;
     });
     var dismissed = p.candidateDismissed || {};
     p.candidates = result.candidates.filter(function(c){ return !dismissed[candidateKey(c)]; });
@@ -2702,7 +2785,7 @@ var OCR_STATUS_LABEL = {
   "initializing api": "OCRを準備中",
   "recognizing text": "文字を認識中"
 };
-var OCR_STAGE_LABEL = { init: "①エンジン準備", prepare: "②画像の前処理", recognize: "③文字認識", detect: "④個人情報の検出" };
+var OCR_STAGE_LABEL = { init: "①エンジン準備", prepare: "②画像の前処理", recognize: "③文字認識", detect: "④個人情報の検出", gemini: "⑤Gemini二次判定" };
 /* 既定はGoogle Cloud Vision API（DOCUMENT_TEXT_DETECTION）。
    APIキーはページ内には組み込まず、このページと同じ場所にある
    設定ファイル vision-config.json（{"visionApiKey":"..."}）を
@@ -2715,6 +2798,58 @@ var visionApiKey = "";
 var visionConfigKey = "";
 var visionConfigPromise = null;
 var visionConfigLoaded = false;
+/* Gemini二次判定用キー：Geminiの認証キーにはHTTPリファラー制限を付けられないため、
+   公開される vision-config.json には置かず、手入力欄のキーをこのブラウザの
+   localStorage に保存して次回以降自動で使う。設定ファイルの geminiApiKey を
+   読む処理は残すが、手入力（保存済み）キーが優先する。
+   キーが無い場合は二次判定をスキップして従来動作を続ける */
+var geminiApiKey = "";
+var geminiConfigKey = "";
+var geminiAbort = null;
+var GEMINI_KEY_STORAGE = "masking.geminiApiKey";
+function geminiSavedKey(){
+  try { return (window.localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); }
+  catch (e) { return ""; }
+}
+function saveGeminiKey(key){
+  try {
+    if (key) window.localStorage.setItem(GEMINI_KEY_STORAGE, key);
+    else window.localStorage.removeItem(GEMINI_KEY_STORAGE);
+  } catch (e) { /* 保存できない環境ではこのタブの中だけに保持する */ }
+}
+function updateGeminiConfigStatus(){
+  var el = $("gemini-config-status");
+  if (!el) return;
+  var manualEl = $("gemini-api-key");
+  var manual = manualEl ? manualEl.value.trim() : "";
+  var saved = geminiSavedKey();
+  var savedRow = $("gemini-key-saved-row");
+  if (savedRow) savedRow.classList.toggle("hidden", !saved);
+  var head = settings.gemini
+    ? "Gemini二次判定はオンです（Google OCRのあと、行テキストだけをGeminiへ送ります）。"
+    : "Gemini二次判定はオフです（左の設定でオンにできます）。オフの間はOCRテキストをGeminiへ送りません。";
+  if (manual && saved && manual === saved){
+    el.textContent = head + "Gemini APIキーはこのブラウザに保存済みです。次回以降も自動で使います。";
+  } else if (manual){
+    el.textContent = head + "入力されたGemini APIキーを使用し、このブラウザに保存します（次回以降、自動で使います）。";
+  } else if (geminiConfigKey){
+    el.textContent = head + "設定ファイル（vision-config.json）の geminiApiKey を読み込んでいます。ただしGeminiキーにはHTTPリファラー制限を付けられないため、公開ファイルには置かず、下の欄に入力して端末内に保存する使い方をおすすめします。";
+  } else if (visionConfigLoaded){
+    el.textContent = head + "Gemini APIキーが無いため、二次判定はスキップし、従来のルール検出だけで処理します。使う場合は、Geminiキーは公開ファイルに置かず、下の欄に入力して端末内に保存してください。";
+  } else {
+    el.textContent = head + "Gemini APIキーの保存状況を確認しています…";
+  }
+}
+/* 保存済みキーがあれば入力欄へ戻し、次回以降自動で使う */
+(function restoreGeminiKey(){
+  var saved = geminiSavedKey();
+  if (saved){
+    geminiApiKey = saved;
+    var input = $("gemini-api-key");
+    if (input) input.value = saved;
+  }
+  updateGeminiConfigStatus();
+})();
 function updateVisionConfigStatus(){
   var el = $("vision-config-status");
   if (!el) return;
@@ -2749,6 +2884,11 @@ function loadVisionConfig(){
       visionConfigKey = key;
       if (!$("vision-api-key").value.trim()) visionApiKey = key;
     }
+    var gkey = cfg && typeof cfg.geminiApiKey === "string" ? cfg.geminiApiKey.trim() : "";
+    if (gkey){
+      geminiConfigKey = gkey;
+      if (!$("gemini-api-key").value.trim()) geminiApiKey = gkey;
+    }
     return visionConfigKey;
   }).catch(function(){
     return "";
@@ -2756,6 +2896,7 @@ function loadVisionConfig(){
     visionConfigLoaded = true;
     visionConfigPromise = null;
     updateVisionConfigStatus();
+    updateGeminiConfigStatus();
     return key;
   });
   return visionConfigPromise;
@@ -2795,7 +2936,7 @@ function setOcrStage(stage, state, detail){
   if (detail !== undefined) li.querySelector(".stage-detail").textContent = detail;
 }
 function resetOcrStages(){
-  ["init", "prepare", "recognize", "detect"].forEach(function(s){ setOcrStage(s, "", ""); });
+  ["init", "prepare", "recognize", "detect", "gemini"].forEach(function(s){ setOcrStage(s, "", ""); });
 }
 function setOcrBar(frac){
   var pct = Math.max(0, Math.min(1, frac)) * 100;
@@ -3417,6 +3558,358 @@ async function recognizeVision(prepared){
   }
   return { words: words, ms: Date.now() - ocrRecognizeStartedAt };
 }
+/* ================= Gemini二次判定 =================
+   Google OCRの単語群から行を再構成し、行ID（例 P1-L12）と行テキストだけを
+   Gemini APIへ送る（座標は送らない）。全ページ分を1リクエストにまとめる。
+   返ってきた [{line_id, category, text}] をローカル側で単語座標へ突き合わせ、
+   該当文字列を含む単語群の外接矩形（セル単位）に余白を加えて隠す。
+   行内で文字列の対応付けに失敗した場合は、その行全体を隠して部分漏れを防ぐ。
+   結果は page.geminiDetections に保持し、detectPage がルール検出と合併する
+   （どちらかが拾えば隠す）。端末内OCR時は呼び出し側で実行しない。 */
+var GEMINI_MODEL = "gemini-3.1-flash-lite";
+var GEMINI_CATEGORY_TYPE = {
+  "氏名": "name", "フリガナ": "name", "生年月日": "birth", "住所": "address",
+  "電話番号": "phone", "メールアドレス": "email",
+  "個人識別番号": "number", "その他個人情報": "personal"
+};
+var GEMINI_PROMPT = [
+  "あなたは福祉書類の個人情報検出を行います。入力はOCRで読み取った書類の行一覧で、各行は「行ID: テキスト」の形式です。",
+  "個人情報に当たる部分をすべて挙げ、JSON配列で返してください。各要素は {\"line_id\": 行ID, \"category\": 分類, \"text\": 該当文字列} です。",
+  "",
+  "【対象】",
+  "- 氏名：本人・家族・緊急連絡先・担当者・主治医など、個人名はすべて（続柄・役職・敬称は含めず、名前の部分だけ）",
+  "- フリガナ：氏名の読み仮名",
+  "- 生年月日：日付の部分（年齢が続く場合は年齢も含めてよい）",
+  "- 住所：市区町村より後ろの部分だけ（都道府県・市区町村名自体は含めない。市区町村が読み取れない場合は住所全体）",
+  "- 電話番号、メールアドレス",
+  "- 受給者証番号などの個人識別番号",
+  "- その他、個人が特定できる情報（categoryは「その他個人情報」）",
+  "",
+  "【対象外】",
+  "- 事業所名・法人名・医療機関名などの組織名",
+  "- 障害支援区分",
+  "- 一般的な希望や状態の記述（個人が特定できないもの）",
+  "",
+  "【規則】",
+  "- 漏れを避けるため、個人情報かどうか疑わしいものは含めてください。ただし対象外に当たるものは含めないでください。",
+  "- text は行内の該当文字列を原文どおり返してください。OCRの誤字もそのままにし、空白の除去・修正・補完をしないでください。",
+  "- 同じ行に複数の個人情報がある場合は、それぞれ別々に挙げてください。同じ箇所を重複させないでください。",
+  "- category は「氏名」「フリガナ」「生年月日」「住所」「電話番号」「メールアドレス」「個人識別番号」「その他個人情報」のいずれかです。",
+  "- 該当が無い場合は空の配列を返してください。"
+].join("\n");
+
+function geminiCompact(s, stripPunct){
+  var norm = normalizeText(String(s || ""));
+  var compact = "", map = [];
+  for (var i = 0; i < norm.length; i++){
+    var ch = norm[i];
+    if (/[\s　]/.test(ch)) continue;
+    if (stripPunct && "・:：;；,，、。()（）[]「」『』-‐/／".indexOf(ch) >= 0) continue;
+    compact += ch;
+    map.push(i);
+  }
+  return { compact: compact, map: map };
+}
+function geminiUnionRect(rects, page){
+  var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  rects.forEach(function(r){
+    x1 = Math.min(x1, r.x); y1 = Math.min(y1, r.y);
+    x2 = Math.max(x2, r.x + r.w); y2 = Math.max(y2, r.y + r.h);
+  });
+  if (!isFinite(x1)) return null;
+  /* セル単位の余白（文字の端がはみ出して読めないように少し広げる） */
+  x1 -= 2.5; y1 -= 1.5; x2 += 2.5; y2 += 1.5;
+  if (page){
+    x1 = Math.max(0, x1); y1 = Math.max(0, y1);
+    x2 = Math.min(page.w, x2); y2 = Math.min(page.h, y2);
+  }
+  return { x: x1, y: y1, w: Math.max(2, x2 - x1), h: Math.max(2, y2 - y1) };
+}
+/* 該当文字列（行テキスト内の start〜end）を含む単語群の外接矩形を返す */
+function geminiSpanRect(line, page, start, end){
+  var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity, found = false;
+  for (var i = start; i < end && i < line.chars.length; i++){
+    var c = line.chars[i];
+    if (!c) continue;
+    found = true;
+    x1 = Math.min(x1, c.x); y1 = Math.min(y1, c.y);
+    x2 = Math.max(x2, c.x + c.w); y2 = Math.max(y2, c.y + c.h);
+  }
+  if (!found) return null;
+  var words = line.items.filter(function(it){
+    return it.x < x2 && it.x + it.w > x1 && it.y < y2 && it.y + it.h > y1;
+  });
+  if (words.length){
+    return geminiUnionRect(words.map(function(it){
+      return { x: it.x, y: it.y, w: it.w, h: it.h };
+    }), page);
+  }
+  return geminiUnionRect([{ x: x1, y: y1, w: x2 - x1, h: y2 - y1 }], page);
+}
+function geminiWholeLineRect(line, page){
+  return geminiUnionRect(line.items.map(function(it){
+    return { x: it.x, y: it.y, w: it.w, h: it.h };
+  }), page);
+}
+/* 行内で該当文字列を探す。空白・記号の入り方の違いを吸収し、
+   同じ文字列が複数回返ってきた場合は順に次の出現箇所へ割り当てる */
+function geminiLocate(line, page, targetText, occurrenceState){
+  var key = line.geminiId + "|" + geminiCompact(targetText, false).compact;
+  var from = occurrenceState[key] || 0;
+  var modes = [false, true];
+  for (var m = 0; m < modes.length; m++){
+    var lineC = geminiCompact(line.text, modes[m]);
+    var targetC = geminiCompact(targetText, modes[m]).compact;
+    if (!targetC) continue;
+    var idx = lineC.compact.indexOf(targetC, modes[m] ? 0 : from);
+    if (idx < 0 && from > 0) idx = lineC.compact.indexOf(targetC);
+    if (idx >= 0){
+      if (!modes[m]) occurrenceState[key] = idx + Math.max(1, targetC.length);
+      var start = lineC.map[idx];
+      var end = lineC.map[idx + targetC.length - 1] + 1;
+      var rect = geminiSpanRect(line, page, start, end);
+      if (rect) return { rect: rect, matched: true };
+    }
+  }
+  /* 対応付け失敗：部分漏れを防ぐため行全体を隠す */
+  var whole = geminiWholeLineRect(line, page);
+  return whole ? { rect: whole, matched: false } : null;
+}
+function buildGeminiLines(pageIndices){
+  var linesById = {}, payload = [];
+  pageIndices.forEach(function(pageIdx){
+    var page = doc.pages[pageIdx];
+    var n = 0;
+    groupLines(page.items).forEach(function(line){
+      if (!compactOf(line.text)) return;
+      n++;
+      var id = "P" + (pageIdx + 1) + "-L" + n;
+      line.geminiId = id;
+      linesById[id] = { page: pageIdx, line: line };
+      payload.push(id + ": " + line.text);
+    });
+  });
+  return { linesById: linesById, payload: payload };
+}
+function applyGeminiResults(results, linesById, pageIndices){
+  var perPage = {};
+  pageIndices.forEach(function(i){ perPage[i] = []; });
+  var occurrenceState = {};
+  var added = 0, wholeLine = 0, unknownLine = 0, skippedBySetting = 0;
+  results.forEach(function(item){
+    if (!item || typeof item.line_id !== "string" || typeof item.text !== "string") return;
+    var text = item.text.trim();
+    if (!text) return;
+    var found = linesById[item.line_id];
+    if (!found){ unknownLine++; return; }
+    var type = GEMINI_CATEGORY_TYPE[item.category] || "personal";
+    if (settings[type] === false){ skippedBySetting++; return; }
+    var page = doc.pages[found.page];
+    var located = geminiLocate(found.line, page, text, occurrenceState);
+    if (!located) return;
+    var entry = {
+      id: idSeq++, page: found.page, type: type, text: text,
+      rect: located.rect, rects: [located.rect], enabled: true,
+      source: "gemini", geminiCategory: item.category || "その他個人情報",
+      lineId: item.line_id, wholeLine: !located.matched
+    };
+    var dup = perPage[found.page].some(function(e){
+      return entriesOverlapRatio(e, entry) > 0.6;
+    });
+    if (dup) return;
+    perPage[found.page].push(entry);
+    added++;
+    if (!located.matched) wholeLine++;
+  });
+  pageIndices.forEach(function(i){ doc.pages[i].geminiDetections = perPage[i]; });
+  return { added: added, wholeLine: wholeLine, unknownLine: unknownLine,
+           skippedBySetting: skippedBySetting };
+}
+function geminiCostText(usage){
+  if (!usage) return "";
+  var input = usage.promptTokenCount || 0;
+  var thoughts = usage.thoughtsTokenCount || 0;
+  var output = (usage.candidatesTokenCount || 0) + thoughts;
+  var total = usage.totalTokenCount || (input + output);
+  var yen = (input * 0.25 + output * 1.50) / 1000000 * 159;
+  var yenText = yen >= 0.1 ? yen.toFixed(2) : yen.toFixed(3);
+  return "Gemini使用量：入力 " + input.toLocaleString() + " トークン／出力 " +
+    output.toLocaleString() + " トークン" +
+    (thoughts ? "（うち思考 " + thoughts.toLocaleString() + "）" : "") +
+    "／合計 " + total.toLocaleString() + " トークン。概算費用 約" + yenText +
+    "円（入力$0.25/100万・出力$1.50/100万、1ドル159円換算。Vision分は含みません）。";
+}
+function showGeminiResult(lines){
+  var box = $("gemini-result");
+  box.innerHTML = "";
+  lines.forEach(function(text){
+    var p = document.createElement("p");
+    p.textContent = text;
+    box.appendChild(p);
+  });
+  box.classList.toggle("hidden", !lines.length);
+}
+async function callGeminiApi(payloadLines){
+  function buildBody(withThinking){
+    var generationConfig = {
+      temperature: 0,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: {
+            line_id: { type: "STRING" },
+            category: { type: "STRING", enum: Object.keys(GEMINI_CATEGORY_TYPE) },
+            text: { type: "STRING" }
+          },
+          required: ["line_id", "category", "text"]
+        }
+      }
+    };
+    if (withThinking) generationConfig.thinkingConfig = { thinkingLevel: "low" };
+    return {
+      contents: [{ role: "user", parts: [{ text: GEMINI_PROMPT + "\n\n【行一覧】\n" + payloadLines.join("\n") }] }],
+      generationConfig: generationConfig
+    };
+  }
+  async function attempt(withThinking){
+    var controller = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    geminiAbort = controller;
+    var timedOut = false;
+    var timer = setTimeout(function(){
+      timedOut = true;
+      if (controller) controller.abort();
+    }, 90000);
+    var resp;
+    try {
+      resp = await raceCancel(fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL + ":generateContent",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": geminiApiKey },
+          body: JSON.stringify(buildBody(withThinking)),
+          signal: controller ? controller.signal : undefined
+        }));
+    } catch (err) {
+      clearTimeout(timer);
+      geminiAbort = null;
+      if ((err && err.cancelled) || ocrCancelRequested) throw cancelError();
+      if (timedOut || (err && err.name === "AbortError")){
+        throw new Error("Gemini二次判定がタイムアウトしました（90秒）。通信環境を確認してください。");
+      }
+      throw new Error("Gemini APIへ接続できませんでした（" +
+        (err && err.message ? err.message : err) + "）。このページの表示環境（埋め込み表示のセキュリティ制限）や" +
+        "ブラウザ拡張機能・ネットワークのフィルタが接続を遮断している可能性があります。");
+    }
+    clearTimeout(timer);
+    geminiAbort = null;
+    var data = null;
+    try { data = await resp.json(); } catch (e) { /* JSONでない応答は下で扱う */ }
+    return { resp: resp, data: data };
+  }
+  var first = await attempt(true);
+  if (!first.resp.ok && first.resp.status === 400){
+    /* 思考レベルの指定を受け付けない環境では、指定なしで1回だけ再試行する */
+    first = await attempt(false);
+  }
+  var resp = first.resp, data = first.data;
+  if (!resp.ok || (data && data.error)){
+    var googleMsg = data && data.error && data.error.message ? data.error.message : ("HTTP " + resp.status);
+    var hint = "";
+    if (resp.status === 400) hint = "APIキーが無効か、Generative Language APIが有効化されていない可能性があります。";
+    else if (resp.status === 403) hint = "APIキーの制限（HTTPリファラー／API制限）や課金設定で拒否されている可能性があります。キーのリファラー制限が、このページを開いているドメイン（GitHub Pages版なら https://exphyoudou-source.github.io/）と合っているか確認してください。";
+    else if (resp.status === 429) hint = "利用上限（クォータ）に達している可能性があります。";
+    throw new Error("Gemini二次判定を使えませんでした（HTTP " + resp.status + "：" + googleMsg + "）。" + hint);
+  }
+  var candidate = data && data.candidates && data.candidates[0];
+  if (!candidate){
+    var block = data && data.promptFeedback && data.promptFeedback.blockReason;
+    throw new Error("Geminiから判定結果が返りませんでした" + (block ? "（ブロック理由：" + block + "）" : "") + "。");
+  }
+  var text = ((candidate.content && candidate.content.parts) || [])
+    .map(function(p){ return p.text || ""; }).join("").trim();
+  text = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  var items;
+  try {
+    items = JSON.parse(text);
+  } catch (e) {
+    throw new Error("Geminiの判定結果（JSON）を読み取れませんでした。");
+  }
+  if (!Array.isArray(items)) throw new Error("Geminiの判定結果が配列形式ではありませんでした。");
+  return { items: items, usage: data.usageMetadata || null };
+}
+/* Google OCRで読み取ったページだけを対象に二次判定する。
+   失敗・スキップしてもOCRとルール検出の結果はそのまま使える */
+async function runGeminiSecondPass(pageIndices){
+  ocrPhase = "gemini";
+  if (!settings.gemini){
+    setOcrStage("gemini", "done", "オフのため実行しませんでした");
+    showGeminiResult(["Gemini二次判定はオフのため実行しませんでした（ルール検出のみ）。"]);
+    return { status: "skipped", message: "Gemini二次判定はオフのため実行しませんでした。" };
+  }
+  if (!pageIndices.length){
+    setOcrStage("gemini", "done", "Google OCRで読み取ったページが無いため実行しませんでした");
+    return { status: "skipped", message: "" };
+  }
+  if (!geminiApiKey){
+    setOcrStage("gemini", "active", "Gemini APIキーの保存状況を確認しています…");
+    await loadVisionConfig();
+  }
+  if (!geminiApiKey){
+    setOcrStage("gemini", "done", "Gemini APIキーが無いためスキップしました（ルール検出のみ）");
+    updateGeminiConfigStatus();
+    showGeminiResult(["Gemini APIキーが無いため、二次判定をスキップしました。従来のルール検出だけで処理しています。使う場合は、Geminiキーは公開ファイルに置かず、上の欄に入力して端末内に保存してからOCRを再実行してください。"]);
+    appendOcrLog("Gemini二次判定：APIキーが無いためスキップしました（ルール検出のみ）");
+    return { status: "skipped", message: "Gemini APIキーが無いため二次判定をスキップしました（ルール検出のみ）。" };
+  }
+  var built = buildGeminiLines(pageIndices);
+  if (!built.payload.length){
+    setOcrStage("gemini", "done", "判定対象の行がありませんでした");
+    return { status: "skipped", message: "" };
+  }
+  setOcrStage("gemini", "active",
+    pageIndices.length + "ページ・" + built.payload.length + "行のテキストをGeminiへ送って判定しています…");
+  setStatus("file-status", "Gemini二次判定中…（" + pageIndices.length + "ページ・" +
+    built.payload.length + "行のテキストを送信しています）");
+  await nextFrame();
+  var startedAt = Date.now();
+  try {
+    var result = await callGeminiApi(built.payload);
+    if (ocrCancelRequested) throw cancelError();
+    var applied = applyGeminiResults(result.items, built.linesById, pageIndices);
+    detectDocument(); renderDetections(); drawPreview();
+    var costText = geminiCostText(result.usage);
+    var detail = applied.added + "箇所を追加検出（" + fmtSec(Date.now() - startedAt) + "）";
+    setOcrStage("gemini", "done", detail);
+    var lines = ["Gemini二次判定（" + GEMINI_MODEL + "）：" + pageIndices.length + "ページ・" +
+      built.payload.length + "行を1リクエストで判定し、" + applied.added +
+      "箇所を検出してルール検出と合併しました。検出結果一覧で「Gemini」と表示される箇所が二次判定によるものです（ワンクリックで除外できます）。"];
+    if (applied.wholeLine){
+      lines.push("うち" + applied.wholeLine + "箇所は行内の文字列の対応付けができなかったため、その行全体を隠しています。隠しすぎの場合は検出結果一覧やプレビューのクリックで除外してください。");
+    }
+    if (applied.unknownLine){
+      lines.push("注意：" + applied.unknownLine + "件は行の特定ができず反映できませんでした。検出漏れがないか目視確認してください。");
+    }
+    if (costText) lines.push(costText);
+    showGeminiResult(lines);
+    appendOcrLog("Gemini二次判定：完了（" + detail + "）" + (costText ? "。" + costText : ""));
+    return { status: "done", added: applied.added,
+             message: "Gemini二次判定で" + applied.added + "箇所を検出してルール検出と合併しました。" +
+               (costText ? costText : "") };
+  } catch (err) {
+    if ((err && err.cancelled) || ocrCancelRequested){
+      setOcrStage("gemini", "failed", "中止しました");
+      throw err;
+    }
+    var reason = err && err.message ? err.message : String(err);
+    setOcrStage("gemini", "failed", reason + "ルール検出の結果はそのまま使えます。");
+    showGeminiResult(["Gemini二次判定に失敗しました：" + reason,
+      "従来のルール検出の結果はそのまま使えます。検出漏れがないか目視確認してください。"]);
+    appendOcrLog("Gemini二次判定：失敗（" + reason + "）");
+    return { status: "failed", message: "Gemini二次判定に失敗しました（ルール検出のみ）：" + reason };
+  }
+}
 function showFallbackNote(pages, reason){
   var el = $("ocr-fallback-note");
   el.textContent = "Google OCRが使えなかったため、" + pages.join("・") +
@@ -3490,11 +3983,12 @@ async function runOcr(pageIndices){
   $("ocr-log").classList.add("hidden");
   showOcrPanel("OCR実行中", ocrEngineDesc() + "で実行しています。" +
     (ocrEngine === "vision"
-      ? "書類のページ画像をGoogleへ送信します（1ページあたり数円程度の費用がかかる場合があります）。APIが使えない場合は自動で端末内OCRへ切り替えます。"
-      : "段階ごとの進捗を表示します。"));
+      ? "書類のページ画像をGoogle Cloud Vision APIへ送信し、続けてOCRテキスト（行の一覧）だけをGemini APIへ送って二次判定します（費用の目安は1ページあたり合計1円未満程度）。APIが使えない場合は自動で端末内OCRへ切り替え、そのページは二次判定の対象外になります。"
+      : "段階ごとの進捗を表示します。端末内OCRのため、Gemini二次判定は実行しません。"));
   startOcrTimer();
   var failures = [], done = 0, totalWords = 0, cancelled = false;
   var fallbackPages = [], fallbackReason = "", visionUnavailable = false;
+  var visionPages = [], geminiText = "";
   var runStartedAt = Date.now();
 
   /* 端末内OCR（Tesseract）：①エンジン準備→②前処理→③文字認識 */
@@ -3588,6 +4082,8 @@ async function runOcr(pageIndices){
       setOcrStage("detect", "active", "氏名・住所・電話番号などを探しています…");
       await nextFrame();
       var kx = page.w / prepared.srcW, ky = page.h / prepared.srcH;
+      page.geminiDetections = []; /* 新しいOCR結果に対して古い二次判定は使わない */
+      if (result.engineLabel === "Google OCR") visionPages.push(pageIdx);
       page.items = rec.words.map(function(w){
         return {
           str: w.text,
@@ -3627,6 +4123,36 @@ async function runOcr(pageIndices){
     }
   }
 
+  /* ⑤Gemini二次判定：Google OCRで読み取ったページ分をまとめて1リクエストで判定する。
+     端末内OCR選択時・端末内OCRへフォールバックしたページは対象にしない */
+  if (!cancelled && done > 0){
+    if (ocrEngine === "local"){
+      setOcrStage("gemini", "done", "端末内OCRのため実行しませんでした");
+      showGeminiResult(["端末内OCRを選んだため、Gemini二次判定は実行しませんでした（OCRテキストをGoogleへ送らないためです）。ルール検出のみで処理しています。"]);
+      geminiText = "Gemini二次判定は端末内OCRのため実行しませんでした。";
+    } else if (!visionPages.length){
+      setOcrStage("gemini", "done", "Google OCRで読み取ったページが無いため実行しませんでした");
+      showGeminiResult(["Google OCRが使えず全ページを端末内OCRで読み取ったため、Gemini二次判定は実行しませんでした。ルール検出のみで処理しています。"]);
+      geminiText = "Gemini二次判定は実行しませんでした（端末内OCRへ切り替えのため）。";
+    } else {
+      setOcrBar(0.97);
+      try {
+        var geminiSummary = await runGeminiSecondPass(visionPages);
+        geminiText = geminiSummary.message || "";
+        if (fallbackPages.length){
+          appendOcrLog("Gemini二次判定：端末内OCRへ切り替えた" + fallbackPages.join("・") +
+            "ページ目は対象外です");
+          geminiText += "端末内OCRへ切り替えた" + fallbackPages.join("・") +
+            "ページ目は二次判定の対象外です。";
+        }
+      } catch (gerr) {
+        if ((gerr && gerr.cancelled) || ocrCancelRequested) cancelled = true;
+        else throw gerr;
+      }
+      setOcrBar(1);
+    }
+  }
+
   ocrRunning = false;
   ocrPhase = "idle";
   ocrCancelReject = null;
@@ -3647,13 +4173,13 @@ async function runOcr(pageIndices){
     setStatus("file-status", "OCRを中止しました（" + done + "ページ完了）。" + fallbackText, done === 0);
   } else if (done > 0){
     showOcrPanel(failures.length ? "OCRが一部完了しました" : "OCRが完了しました",
-      "合計" + fmtSec(totalMs) + "（" + ocrEngineDesc() + "）。" + fallbackText +
+      "合計" + fmtSec(totalMs) + "（" + ocrEngineDesc() + "）。" + fallbackText + geminiText +
       (ocrEngine === "local" ? "エンジンは準備済みのまま保持するため、次回のOCRはすぐに始まります。" : ""));
     detectDocument(); renderDetections(); drawPreview();
     setStatus("file-status",
       "OCR完了：" + done + "ページから" + totalWords + "個の文字列を読み取りました（合計" + fmtSec(totalMs) + "）" +
       (failures.length ? "。失敗" + failures.length + "ページの理由は下に表示しています" : "") +
-      "。" + fallbackText + "検出漏れがないか確認してください。");
+      "。" + fallbackText + geminiText + "検出漏れがないか確認してください。");
   } else {
     showOcrPanel("OCRに失敗しました",
       "失敗した段階と理由を上に表示しています。再試行するか、手動で範囲を指定してください。" + fallbackText);
@@ -3685,6 +4211,29 @@ $("vision-api-key").addEventListener("input", function(){
     setStatus("file-status", "設定ファイル（vision-config.json）のCloud Vision APIキーに戻しました。「全ページOCRで検出」を押すとGoogle OCRで読み取ります。");
   }
 });
+$("gemini-api-key").addEventListener("input", function(){
+  var manual = this.value.trim();
+  /* 手入力キーはこのブラウザの localStorage に保存し、次回以降自動で使う。
+     空欄に戻したら保存も消し、設定ファイルのキーがあればそちらへ戻る */
+  saveGeminiKey(manual);
+  geminiApiKey = manual || geminiConfigKey;
+  updateGeminiConfigStatus();
+  if (manual){
+    setStatus("file-status", "Gemini APIキーをこのブラウザに保存しました（次回以降、自動で使います）。「全ページOCRで検出」を押すと、Google OCRのあとにGemini二次判定が実行されます。");
+  } else {
+    setStatus("file-status", "保存していたGemini APIキーを消しました。キーが無い間は二次判定をスキップし、ルール検出だけで処理します。");
+  }
+});
+$("gemini-key-delete-btn").addEventListener("click", function(){
+  saveGeminiKey("");
+  $("gemini-api-key").value = "";
+  geminiApiKey = geminiConfigKey;
+  updateGeminiConfigStatus();
+  setStatus("file-status", "保存していたGemini APIキーをこのブラウザから消しました。" +
+    (geminiConfigKey
+      ? "設定ファイルの geminiApiKey があるため、次回OCRではそちらが使われます。"
+      : "キーが無い間は二次判定をスキップし、ルール検出だけで処理します。"));
+});
 $("ocr-mode").querySelectorAll("button").forEach(function(b){
   b.addEventListener("click", function(){
     if (ocrRunning) return;
@@ -3692,10 +4241,10 @@ $("ocr-mode").querySelectorAll("button").forEach(function(b){
     if (sel === ocrSelection()) return;
     setOcrSelection(sel);
     setStatus("file-status", sel === "vision"
-      ? "Google OCRに切り替えました。OCRを実行すると書類のページ画像がGoogle Cloud Vision APIへ送信され、1ページあたり数円程度の費用がかかる場合があります。APIが使えない環境では自動で端末内OCRへ切り替えます。"
+      ? "Google OCRに切り替えました。OCRを実行すると書類のページ画像がGoogle Cloud Vision APIへ、OCRテキスト（行の一覧）がGemini APIへ送信されます（費用の目安は1ページあたり合計1円未満程度）。APIが使えない環境では自動で端末内OCRへ切り替え、そのページはGemini二次判定の対象外になります。"
       : sel === "fast"
-        ? "端末内・標準モードに切り替えました。エンジンと日本語データ（約2MB）はCDNからダウンロードしますが、書類画像は送信されず、API料金はかかりません。"
-        : "端末内・高精度モードに切り替えました。エンジンと日本語データ（約16MB）のダウンロードは、OCRボタンを押したときに始まります。準備が進まない場合は自動で標準モードに切り替えます。書類画像は送信されず、API料金はかかりません。");
+        ? "端末内・標準モードに切り替えました。エンジンと日本語データ（約2MB）はCDNからダウンロードしますが、書類画像は送信されず、API料金はかかりません。Gemini二次判定も実行しません。"
+        : "端末内・高精度モードに切り替えました。エンジンと日本語データ（約16MB）のダウンロードは、OCRボタンを押したときに始まります。準備が進まない場合は自動で標準モードに切り替えます。書類画像は送信されず、API料金はかかりません。Gemini二次判定も実行しません。");
     maybeWarmOcr(); /* 端末内・標準モードのときだけ先行準備する */
   });
 });
@@ -3705,6 +4254,7 @@ $("ocr-cancel-btn").addEventListener("click", function(){
   this.disabled = true;
   setStatus("file-status", "OCRを中止しています…");
   if (ocrVisionAbort) ocrVisionAbort.abort();
+  if (geminiAbort) geminiAbort.abort();
   if (ocrLocalActive) terminateOcrWorker();
   if (ocrCancelReject) ocrCancelReject(cancelError());
 });
@@ -3782,6 +4332,14 @@ function drawPreview(tempRect){
       return;
     }
     entryRects(d).forEach(function(r){ drawMask(ctx, r, d.type, scale, false, base); });
+    if (settings.colorPreview && d.source && d.source.indexOf("gemini") >= 0){
+      /* Gemini二次判定で検出・拡張された箇所は青緑の破線で囲んで区別する */
+      ctx.strokeStyle = "#00838f"; ctx.setLineDash([6, 4]); ctx.lineWidth = 2;
+      entryRects(d).forEach(function(r){
+        ctx.strokeRect(r.x * scale - 2.5, r.y * scale - 2.5, r.w * scale + 5, r.h * scale + 5);
+      });
+      ctx.setLineDash([]);
+    }
     if (d.id === highlightId){
       ctx.strokeStyle = "#ff8f00"; ctx.lineWidth = 3;
       entryRects(d).forEach(function(r){
@@ -3895,6 +4453,15 @@ function renderDetections(){
       (TYPE_LABEL[type] || type) + " " + counts[type] + "箇所";
     summary.appendChild(chip);
   });
+  var geminiCount = dets.filter(function(d){
+    return d.enabled && d.source && d.source.indexOf("gemini") >= 0;
+  }).length;
+  if (geminiCount){
+    var gchip = document.createElement("span");
+    gchip.className = "chip";
+    gchip.textContent = "うちGemini検出 " + geminiCount + "箇所";
+    summary.appendChild(gchip);
+  }
   if (!dets.length){
     var li = document.createElement("li");
     li.className = "det-item";
@@ -3931,7 +4498,17 @@ function renderDetections(){
       }
       renderDetections(); drawPreview(); updateFileStatus();
     });
-    li.appendChild(tag); li.appendChild(txt); li.appendChild(pg); li.appendChild(btn);
+    li.appendChild(tag);
+    if (d.source && d.source.indexOf("gemini") >= 0){
+      var badge = document.createElement("span");
+      badge.className = "src-badge";
+      badge.textContent = d.source === "gemini" ? "Gemini" : "Gemini＋ルール";
+      badge.title = "Gemini二次判定で検出された箇所です" +
+        (d.geminiCategory ? "（分類：" + d.geminiCategory + "）" : "") +
+        (d.wholeLine ? "。行内の対応付けができなかったため行全体を隠しています" : "");
+      li.appendChild(badge);
+    }
+    li.appendChild(txt); li.appendChild(pg); li.appendChild(btn);
     list.appendChild(li);
   });
   renderCandidates();
