@@ -305,7 +305,7 @@
             <h3>Googleドライブから直接選ぶ</h3>
             <button class="btn small" id="drive-panel-close">閉じる</button>
           </div>
-          <p>設定済みです。入力は不要で、Google認証のあと、この画面の中にドライブのファイル一覧（PDF・画像・Googleドキュメント等）が表示されます。選んだファイルはDrive APIでこの端末へ直接ダウンロードされます。マスキング自体は端末内で行われますが、OCRにGoogle OCR（既定）を使う場合は、書類のページ画像がGoogle Cloud Vision APIへ送信されます。</p>
+          <p>設定済みです。入力は不要で、Google認証のあと、この画面の中にドライブのファイル一覧（PDF・画像・Googleドキュメント等）が表示されます。選んだファイルはDrive APIでこの端末へ直接ダウンロードされます。権限は読み取り専用の <code>drive.readonly</code> で、ドライブ内の全ファイル（PDF・画像・Googleドキュメント等）の一覧表示とダウンロードができます。ファイルの作成・変更・削除はできません。マスキング自体は端末内で行われますが、OCRにGoogle OCR（既定）を使う場合は、書類のページ画像がGoogle Cloud Vision APIへ送信されます。</p>
           <div class="btn-row" style="justify-content:flex-start">
             <button class="btn primary" id="drive-open-btn">ドライブのファイル一覧を開く</button>
           </div>
@@ -325,9 +325,10 @@
             </div>
             <div class="drive-scope-note hidden" id="drive-scope-note" role="note">
               <p><strong>一覧にファイルが出ない場合（権限の範囲について）</strong></p>
-              <p>現在のスコープ <code>drive.file</code> では、このアプリで作成したファイルと、このアプリで開いたことのあるファイルだけが一覧に表示されます。ドライブ内のすべてのファイルは表示されません。</p>
-              <p>全ファイルの一覧表示とダウンロードには、スコープを <code>https://www.googleapis.com/auth/drive.readonly</code> に変更し、Google Cloudの同意画面へそのスコープを追加したうえで再同意することが必要です（一覧だけなら <code>drive.metadata.readonly</code> でも可能ですが、ファイルの中身のダウンロードはできません）。</p>
-              <p>スコープを変更しない場合は、下の「共有リンクで読み込む」か「ファイルを選択する」から書類を読み込んでください。</p>
+              <p>現在のスコープは読み取り専用の <code>https://www.googleapis.com/auth/drive.readonly</code> です。ドライブ内の全ファイル（PDF・画像・Googleドキュメント等、ゴミ箱内のファイルを除く）の一覧表示とダウンロードができます。ファイルの作成・変更・削除はできません。</p>
+              <p>それでも一覧が空の場合は、検索語・絞り込み（PDF／画像）に合うファイルがないか、認証したアカウントが違う可能性があります。検索語を消して「すべて」に戻し、対象ファイルのあるアカウントで認証し直してください。</p>
+              <p>以前の権限（<code>drive.file</code>）で同意済みの場合は、Google Cloudの同意画面へ <code>drive.readonly</code> スコープを追加したうえで、認証画面で新しい権限に再同意する必要があります。再同意が済むまでは全ファイルは表示されません。</p>
+              <p>それでも使えない場合は、下の「共有リンクで読み込む」か「ファイルを選択する」から書類を読み込んでください。</p>
             </div>
           </div>
           <div class="error-box hidden" id="drive-error" role="alert">
@@ -364,8 +365,8 @@
             <ol>
               <li>Google Cloudコンソールでプロジェクトを開き、「APIとサービス」→「ライブラリ」で <strong>Google Drive API</strong> を有効化します（ファイル一覧はDrive APIで取得するため、Picker APIとAPIキーは不要になりました）。</li>
               <li>「認証情報」→「認証情報を作成」→「OAuthクライアントID」→「ウェブアプリケーション」を作成し、「承認済みのJavaScript生成元」に上のパネルに表示されている値（このページのオリジン）を追加します。</li>
-              <li>同意画面のスコープは <code>https://www.googleapis.com/auth/drive.file</code> です。この範囲では、このアプリで作成・開いたファイルだけが一覧に表示されます。</li>
-              <li>ドライブ内の全ファイルを一覧表示・ダウンロードするには、スコープを <code>https://www.googleapis.com/auth/drive.readonly</code> に変更し、同意画面へ追加して再同意する必要があります（一覧のみなら <code>drive.metadata.readonly</code> でも可能ですが、ダウンロードはできません）。</li>
+              <li>同意画面のスコープには <code>https://www.googleapis.com/auth/drive.readonly</code> を追加します。読み取り専用の権限で、ドライブ内の全ファイルの一覧表示とダウンロードができます。ファイルの作成・変更・削除はできません。</li>
+              <li>以前の権限（<code>drive.file</code>）で同意済みの場合は、スコープ追加後に認証画面で新しい権限へ再同意してください。再同意が済むまでは全ファイルは表示されません。</li>
               <li>このページには設定済みのクライアントIDが組み込まれています（ブラウザ用に公開される前提の値です）。ページのURL（オリジン）が変わった場合は、新しいオリジンをOAuth側へ追加登録してください。</li>
             </ol>
           </details>
@@ -405,9 +406,9 @@
           <div class="warn ocr-notice" role="note">
             <p><strong>Google OCR（既定）について：</strong>OCRを実行すると、書類のページ画像がGoogle Cloud Vision APIへ送信されて文字認識されます。費用は<strong>1ページあたり数円程度</strong>かかる場合があります。</p>
             <p>Google APIが使えない環境（通信の遮断・APIキーの制限・利用上限など）では、自動で端末内OCRへ切り替えて処理を続け、その旨を画面に表示します。画像を送信したくない場合は「端末内・標準／高精度」を選んでください（端末内OCRは無料で画像は送信されませんが、読み取り精度は低めです）。</p>
-            <label for="vision-api-key">Cloud Vision APIキー（上書き用・GitHub Pages版では入力不要）</label>
-            <input type="password" id="vision-api-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="空欄のままなら設定ファイルのキーを使います">
-            <p>GitHub Pages版（<code>https://exphyoudou-source.github.io/</code> 配下）では、配置時に同じ場所へ置かれた設定ファイル <code>vision-config.json</code> の専用キーが自動で使われるため、入力なしでGoogle OCRが使えます。そのキーは同ドメインからの利用に制限されているため、GitHub Pages版以外では使えず、自動で端末内OCRへ切り替わります。別のキーに差し替えたい場合だけここへ貼り付けてください。入力したキーはこのタブの中だけに保持され、保存されません（ページを閉じると消えます。空欄に戻すと設定ファイルのキーに戻ります）。</p>
+            <label for="vision-api-key">Cloud Vision APIキー（専用キー）</label>
+            <input type="password" id="vision-api-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="専用キーを貼り付けてください">
+            <p>課金対象のキーはページ内に組み込まず、ここへ貼り付けて使います。入力したキーはこのタブの中だけに保持され、保存されません（ページを閉じると消えます）。Google Cloud側では、キーにVision APIのみのAPI制限と、利用するドメイン（GitHub Pages版なら <code>https://exphyoudou-source.github.io/*</code>）のHTTPリファラー制限を掛けてください。</p>
           </div>
           <div class="warn hidden" id="ocr-fallback-note" role="alert"></div>
           <p class="status" id="file-status" role="status"></p>
@@ -1683,9 +1684,9 @@ function loadImage(file){
    埋め込み画面は環境によってブロックされるため使わない）。
    OAuthクライアントIDは設定済みの値を組み込み、入力なしで開けるように
    してある（パネル内の手入力欄で上書き可能。上書き値はメモリ上のみ）。
-   スコープは drive.file のみ。この範囲ではこのアプリで作成・開いた
-   ファイルだけが一覧に出るため、全ファイル表示に必要なスコープ変更
-   （drive.readonly）を画面に明示する。選択したファイルは Drive API から
+   スコープは drive.readonly（読み取り専用）。ドライブ内の全ファイルの
+   一覧表示とダウンロードができ、作成・変更・削除はできない。
+   選択したファイルは Drive API から
    この端末へ直接ダウンロードされる。 */
 var DRIVE_DEFAULT_CONFIG = {
   clientId: "987689755045-j5h5gff2748f1jr16pvt8hr7jf4dphfb.apps.googleusercontent.com",
@@ -1794,13 +1795,13 @@ function driveFetchErrorInfo(ctx){
   if (ctx.status === 403){
     return { title: "ドライブへのアクセス権限が不足しています",
       body: action + "が権限不足で拒否されました（HTTP 403" +
-        (ctx.apiReason ? "・" + ctx.apiReason : "") + "）。現在のスコープ drive.file では、このアプリで作成・開いたファイルしか扱えません。" +
-        "ドライブ内の全ファイルを扱うには、スコープを https://www.googleapis.com/auth/drive.readonly に変更し、Google Cloudの同意画面へ追加したうえで再同意が必要です。",
+        (ctx.apiReason ? "・" + ctx.apiReason : "") + "）。現在のスコープは読み取り専用の drive.readonly で、ドライブ内の全ファイルの一覧表示とダウンロードが対象です。" +
+        "Google Cloudの同意画面へこのスコープが追加されていない、または新しい権限への再同意が済んでいない可能性があります。同意画面を確認し、認証し直して再同意してください。対象ファイル自体へのアクセス権がない場合もこのエラーになります。",
       tips: [altTip, copyTip], detail: detail };
   }
   if (ctx.status === 404){
     return { title: "対象のファイルが見つかりませんでした",
-      body: action + "で、対象が見つかりませんでした（HTTP 404）。ファイルが削除・移動されたか、現在の権限（drive.file）では見えないファイルの可能性があります。",
+      body: action + "で、対象が見つかりませんでした（HTTP 404）。ファイルが削除・移動されたか、認証したアカウントではアクセスできないファイルの可能性があります。",
       tips: ["ファイル一覧を開き直して、選び直してください。", altTip], detail: detail };
   }
   if (ctx.status === 429){
@@ -1854,7 +1855,7 @@ function driveFetchErrorInfo(ctx){
     return {
       title: action + "で接続が遮断されました（" + (msg || "Failed to fetch") + "）",
       body: (ctx.authDone
-          ? "Google認証自体は完了しています。失敗したのは認証後のDrive APIへの接続で、Googleから応答が返っていません。したがって、OAuthのオリジン登録やスコープ（drive.file）の問題ではありません（その場合は401／403や空の一覧になります）。"
+          ? "Google認証自体は完了しています。失敗したのは認証後のDrive APIへの接続で、Googleから応答が返っていません。したがって、OAuthのオリジン登録やスコープ（drive.readonly）の問題ではありません（その場合は401／403や空の一覧になります）。"
           : "Googleから応答が返っていません。") +
         "考えられる原因は下のとおりです。",
       tips: causes.concat(["「もう一度試す」を押すと、接続確認を含めて再実行します。", altTip, copyTip]),
@@ -2072,7 +2073,7 @@ function getDriveTokenClient(clientId){
   if (driveTokenClient && driveTokenClientId === clientId) return driveTokenClient;
   driveTokenClient = google.accounts.oauth2.initTokenClient({
     client_id: clientId,
-    scope: "https://www.googleapis.com/auth/drive.file",
+    scope: "https://www.googleapis.com/auth/drive.readonly",
     callback: function(response){
       driveStarting = false;
       setDriveButtonsDisabled(false);
@@ -2152,8 +2153,8 @@ $("drive-open-btn").addEventListener("click", startDriveList);
 /* Drive APIでファイル一覧を取得し、アプリ内のリストから選べるようにする。
    Pickerの埋め込み画面は、表示環境によって「このコンテンツはブロック
    されました」となり開けないため使わない。
-   スコープ drive.file の範囲では、このアプリで作成・開いたファイルだけが
-   一覧に出る。全ファイル表示に必要なスコープ変更は画面に明示する。 */
+   スコープ drive.readonly（読み取り専用）で、ドライブ内の全ファイル
+   （ゴミ箱内を除く）の一覧表示とダウンロードができる。 */
 var driveFiles = [];
 var driveNextPageToken = null;
 var driveFilter = "all";
@@ -2214,7 +2215,7 @@ function renderDriveFiles(){
     list.appendChild(li);
   });
   $("drive-more-row").classList.toggle("hidden", !driveNextPageToken);
-  /* 0件のときは、権限（スコープ）の範囲が原因の可能性を明示する */
+  /* 0件のときは、絞り込み・アカウント・再同意の確認事項を明示する */
   $("drive-scope-note").classList.toggle("hidden", driveFiles.length > 0);
 }
 function fetchDriveFiles(append){
@@ -2269,7 +2270,7 @@ function fetchDriveFiles(append){
     renderDriveFiles();
     if (driveFiles.length){
       setDriveStatus(driveFiles.length + "件を表示しています（更新日時の新しい順。" +
-        "現在の権限では、このアプリで作成・開いたファイルのみが対象です）。" +
+        "ドライブ内の全ファイルが対象です）。" +
         "ファイルを選ぶと読み込みます。");
     } else {
       setDriveStatus("条件に合うファイルが見つかりませんでした。" +
@@ -2309,8 +2310,8 @@ function downloadDriveFile(fileId, name, mimeType){
   setDriveStatus("「" + name + "」をドライブから読み込んでいます…");
   var isGoogleDoc = /^application\/vnd\.google-apps\./.test(mimeType);
   var url = isGoogleDoc
-    ? "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "/export?mimeType=application%2Fpdf"
-    : "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?alt=media";
+    ? "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "/export?mimeType=application%2Fpdf&supportsAllDrives=true"
+    : "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?alt=media&supportsAllDrives=true";
   var downloadStartedAt = Date.now();
   driveApiFetch(url, {
     headers: { Authorization: "Bearer " + driveAccessToken },
@@ -2535,32 +2536,12 @@ var OCR_STATUS_LABEL = {
 };
 var OCR_STAGE_LABEL = { init: "①エンジン準備", prepare: "②画像の前処理", recognize: "③文字認識", detect: "④個人情報の検出" };
 /* 既定はGoogle Cloud Vision API（DOCUMENT_TEXT_DETECTION）。
-   課金対象のキーはこのページ自体には組み込まない。GitHub Pagesへの
-   配置時に、同じ場所へ vision-config.json（{"visionApiKey":"..."}）を
-   置くと、そのキーが既定値として自動で使われ入力不要になる。
-   そのキーはGoogle Cloud側でVision APIのみのAPI制限と、
-   https://exphyoudou-source.github.io/* のHTTPリファラー制限を
-   掛けた前提（GitHub Pages版でのみ有効）。画面の入力欄に別のキーを
-   貼るとこのタブの中だけ上書きされ、空欄に戻すと設定ファイルの
-   キーに戻る。設定ファイルが無い場所では入力欄のキーのみ有効。
+   課金対象のAPIキーはページ内に組み込まない（公開ページを開いた人に
+   抜き取られて悪用されるおそれがあるため）。利用者が専用キーを画面の
+   入力欄へ貼り付け、このタブの中だけに保持して使う。
    APIが使えない環境では端末内OCR（Tesseract）へ自動でフォールバックし、
    その旨を画面に表示する。 */
-var visionApiKeyOverride = "";
-var visionConfigKey = "";
-var visionConfigPromise = null;
-function loadVisionConfigKey(){
-  if (!visionConfigPromise){
-    visionConfigPromise = fetch("vision-config.json", { cache: "no-store" })
-      .then(function(resp){ return resp.ok ? resp.json() : null; })
-      .then(function(cfg){
-        visionConfigKey = cfg && typeof cfg.visionApiKey === "string" ? cfg.visionApiKey.trim() : "";
-        return visionConfigKey;
-      })
-      .catch(function(){ visionConfigKey = ""; return ""; });
-  }
-  return visionConfigPromise;
-}
-function effectiveVisionApiKey(){ return visionApiKeyOverride || visionConfigKey; }
+var visionApiKey = "";
 var VISION_CFG = { label: "Google", maxWidth: 2200, maxHeight: 3200, recognizeTimeout: 60000 };
 var ocrEngine = "vision"; /* vision | local */
 var ocrMode = "fast";     /* 端末内OCRのサブモード：fast | accurate */
@@ -3144,10 +3125,8 @@ async function recognizeVision(prepared){
   ocrRecognizeStartedAt = Date.now();
   ocrLastProgressAt = Date.now();
   ocrCurrentRecognizeTimeout = VISION_CFG.recognizeTimeout;
-  await loadVisionConfigKey();
-  var visionApiKey = effectiveVisionApiKey();
   if (!visionApiKey){
-    throw visionError("Google OCRのAPIキーがありません。GitHub Pages版では設定ファイル（vision-config.json）のキーが自動で使われます。それ以外の場所では、OCRボタンの下の入力欄に専用のCloud Vision APIキーを貼り付けてから再実行してください。");
+    throw visionError("Google OCRのAPIキーが入力されていません。OCRボタンの下の入力欄に、専用のCloud Vision APIキーを貼り付けてから再実行してください。");
   }
   setOcrStage("recognize", "active", "書類画像をGoogle Cloud Vision APIへ送信して文字認識しています…");
   var base64 = prepared.canvas.toDataURL("image/jpeg", 0.92).split(",")[1];
@@ -3196,7 +3175,7 @@ async function recognizeVision(prepared){
     var googleMsg = apiError && apiError.message ? apiError.message : ("HTTP " + resp.status);
     var hint = "";
     if (resp.status === 400) hint = "APIキーが無効か、Vision APIが有効化されていない可能性があります。";
-    else if (resp.status === 403) hint = "APIキーの制限（HTTPリファラー／API制限）や課金設定で拒否されている可能性があります。設定ファイルのキーは https://exphyoudou-source.github.io/ からの利用に制限されているため、GitHub Pages版以外では使えません。";
+    else if (resp.status === 403) hint = "APIキーの制限（HTTPリファラー／API制限）や課金設定で拒否されている可能性があります。キーのリファラー制限が、このページを開いているドメイン（GitHub Pages版なら https://exphyoudou-source.github.io/）と合っているか確認してください。";
     else if (resp.status === 429) hint = "利用上限（クォータ）に達している可能性があります。";
     throw visionError("Google OCRを使えませんでした（HTTP " + resp.status + "：" + googleMsg + "）。" + hint);
   }
@@ -3465,10 +3444,10 @@ function setOcrSelection(sel){
   });
 }
 $("vision-api-key").addEventListener("input", function(){
-  visionApiKeyOverride = this.value.trim();
-  setStatus("file-status", visionApiKeyOverride
-    ? "Cloud Vision APIキーを上書きしました（このタブの中だけに保持され、保存されません）。「全ページOCRで検出」を押すとGoogle OCRで読み取ります。"
-    : "設定ファイル（vision-config.json）のキーに戻しました。GitHub Pages版では入力なしでGoogle OCRが使えます。");
+  visionApiKey = this.value.trim();
+  if (visionApiKey){
+    setStatus("file-status", "Cloud Vision APIキーを入力しました（このタブの中だけに保持され、保存されません）。「全ページOCRで検出」を押すとGoogle OCRで読み取ります。");
+  }
 });
 $("ocr-mode").querySelectorAll("button").forEach(function(b){
   b.addEventListener("click", function(){
