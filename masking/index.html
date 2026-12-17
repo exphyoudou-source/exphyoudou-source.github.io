@@ -621,6 +621,230 @@ function indexAfterNonSpace(str, count){
   return str.length;
 }
 
+/* 隠してはいけない項目ラベル（障害支援区分・利用事業所・性別など）。
+   値の収集・切り取りの障壁として使い、ラベル自体とその値は隠さない */
+var BARRIER_LABELS = ["障害支援区分","支援区分","利用事業所","事業所名","施設名","サービス名","利用サービス","性別","生年月日","誕生日","年齢","住所","所在地","電話番号","電話","携帯電話","メールアドレス","メール","受給者証番号","受給者証","郵便番号","作成日","交付年月日","有効期限","計画期間","支給量","利用日数","通所日数","計画作成担当者","緊急連絡先","相談支援専門員","サービス管理責任者","主治医","担当者","保護者","利用者","申請者","家族","本人","氏名","フリガナ","ふりがな","名前"];
+var ROLE_PREFIXES = ["計画作成担当者氏名","緊急連絡先氏名","サービス管理責任者","相談支援専門員","計画作成担当者","利用者氏名","児童氏名","申請者氏名","保護者氏名","受給者氏名","担当者氏名","主治医氏名","家族氏名","氏名フリガナ","担当者フリガナ","フリガナ","ふりがな","利用者名","申請者名","保護者名","担当者名","主治医名","お名前","緊急連絡先","担当者","主治医","家族","保護者","利用者","申請者","本人","氏名","名前","祖父","祖母","配偶者","長男","長女","次男","次女","父","母","妻","夫","兄","弟","姉","妹","子"];
+var INSTITUTION_WORDS = ["相談支援事業所","就労移行支援事業所","就労継続支援事業所","支援事業所","事業所","総合病院","病院","医院","診療所","クリニック","センター","施設","学校","株式会社","有限会社","医療法人","社会福祉法人","法人","市役所","区役所","役所","保健所","薬局","保育園","幼稚園","グループホーム","老人ホーム","ホーム","会社","事務所","相談室","支援室","園","館","荘"];
+
+/* 役割ラベルの値（空白除去済み）から個人名の範囲を取り出す。
+   boundaries は断片・単語の区切り位置（compact内のindex）。
+   「母 山田 花子」「立川総合病院 佐藤 一郎 医師」
+   「相談支援事業所ひまわり 鈴木 次郎」のように、続柄・機関名が
+   混ざっていても個人名部分だけを返し、機関名・ラベルは残す。
+   次の項目ラベル（利用事業所・障害支援区分など）で必ず切り取る */
+function parsePersonalName(compact, boundaries, label){
+  if (!compact) return null;
+  /* normalizeText で長音符がハイフンになっている場合は氏名用に戻す */
+  var c = compact.replace(/([ァ-ヶぁ-ん])-(?=[ァ-ヶぁ-ん]|$)/g, "$1ー");
+  var end = c.length;
+  var cuts = BARRIER_LABELS.concat(["様","さま","さん","先生","医師","同居","別居","緊急時","連絡先","です","ます","である","でした","ました","しています","しております"]);
+  cuts.sort(function(a,b){ return b.length - a.length; });
+  for (var k = 0; k < cuts.length; k++){
+    var idx = c.indexOf(cuts[k], 1);
+    if (idx > 0 && idx < end) end = idx;
+  }
+  var paren = c.search(/[（(]/);
+  if (paren >= 2 && paren < end) end = paren;
+  /* 電話番号・メール等の数字・記号で切り取る（緊急連絡先の氏名＋電話） */
+  var digitAt = c.search(/[0-9@]/);
+  if (digitAt === 0){
+    /* 電話番号＋氏名の順（080-9876-5432山田花子）だけ氏名を取り出す。
+       数字だけの値は氏名として扱わない（花子の「子」等からの誤検出防止） */
+    var afterDigits = c.match(/^[0-9\-()（）@.]+([一-龥々ぁ-んァ-ヶー]{2,8})/);
+    if (afterDigits) return { from: c.length - afterDigits[1].length, to: c.length };
+    return null;
+  }
+  if (digitAt > 0 && digitAt < end) end = digitAt;
+  if (end < 2) return null;
+  c = c.slice(0, end);
+  var bounds = (boundaries || []).filter(function(b){ return b > 0 && b < end; })
+    .sort(function(a,b){ return a - b; });
+
+  /* 敬称・文末表現で始まる値は氏名ではない（担当者さんへ連絡 等） */
+  if (/^(さん|さま|様|先生|医師|です|ます|である)/.test(c)) return null;
+  var start = 0;
+  /* 先頭の区切り・助詞を飛ばす */
+  while (start < end && "・/／:：()（）[]【】、。-のはがをにへとも".indexOf(c[start]) >= 0) start++;
+  /* 続柄・役割語の接頭辞を外す（母山田花子・家族山田花子・担当者鈴木次郎）。
+     ただし値全体が役割語だけの場合や、住所・性別等の障壁ラベルで
+     始まる値（文中の「住所・番号等は…」など）は氏名として扱わない */
+  var stripped = true;
+  while (stripped){
+    stripped = false;
+    var rest = c.slice(start);
+    for (var r = 0; r < ROLE_PREFIXES.length; r++){
+      var pre = ROLE_PREFIXES[r];
+      if (rest.indexOf(pre) === 0 && rest.length > pre.length + 1){
+        start += pre.length;
+        while (start < end && "・/／:：()（）[]【】、。-のはがをにへとも".indexOf(c[start]) >= 0) start++;
+        stripped = true;
+        break;
+      }
+    }
+  }
+  if (end - start < 2) return null;
+  var value = c.slice(start, end);
+  for (var b = 0; b < BARRIER_LABELS.length; b++){
+    if (value.indexOf(BARRIER_LABELS[b]) === 0) return null;
+  }
+  if (NAME_STOP.indexOf(value) >= 0) return null;
+  /* 担当者会議・家族構成・本人確認など、氏名でない値の先頭語は棄却する。
+     ただし機関名＋氏名（相談支援事業所ひまわり鈴木次郎）は下で切り分ける */
+  var hasInstitution = INSTITUTION_WORDS.some(function(w){ return value.indexOf(w) >= 0; });
+  if (!hasInstitution){
+    for (var j = 0; j < NAME_VALUE_REJECT.length; j++){
+      if (value.indexOf(NAME_VALUE_REJECT[j]) === 0) return null;
+    }
+  }
+
+  /* 文の続き（山田太郎は来所…／鈴木次郎とは…）は助詞の位置で切る。
+     さとういちろう のように氏名内部の「と」では切らない */
+  for (var i = start + 2; i < Math.min(end, start + 9); i++){
+    if ("はがをにへとも".indexOf(c[i]) >= 0 &&
+        (/^[一-龥々ァ-ヶー]+$/.test(c.slice(start, i)) || i - start >= 4)){
+      end = i; value = c.slice(start, end);
+      bounds = bounds.filter(function(x){ return x < end; });
+      break;
+    }
+  }
+  if (end - start < 2) return null;
+
+  /* 機関名＋個人名：機関名の後ろから個人名を取り出す */
+  var instEnd = -1;
+  INSTITUTION_WORDS.forEach(function(w){
+    var pos = value.lastIndexOf(w);
+    if (pos >= 0 && pos + w.length < value.length - 1){
+      instEnd = Math.max(instEnd, start + pos + w.length);
+    }
+  });
+  if (instEnd > start){
+    var after = c.slice(instEnd, end);
+    /* 事業所ひまわり鈴木次郎：施設名（かな）＋氏名（漢字） */
+    var kanaKanji = after.match(/^[ぁ-んァ-ヶー]+([一-龥々]{2,6})$/);
+    if (kanaKanji) return { from: end - kanaKanji[1].length, to: end };
+    /* 単語の区切りがある場合は、末尾の1〜2語（合計2〜6文字）を氏名とする */
+    for (var t = 0; t < bounds.length; t++){
+      var bs = bounds[t];
+      if (bs >= instEnd && end - bs >= 2 && end - bs <= 6 &&
+          /^[一-龥々ぁ-んァ-ヶー]+$/.test(c.slice(bs, end)) &&
+          !INSTITUTION_WORDS.some(function(w){ return c.slice(bs, end).indexOf(w) >= 0; })){
+        return { from: bs, to: end };
+      }
+    }
+    var alnumKanji = after.match(/^[A-Za-z0-9]+([一-龥々ぁ-んァ-ヶー]{2,8})$/);
+    if (alnumKanji) return { from: end - alnumKanji[1].length, to: end };
+    if (/^[一-龥々ぁ-んァ-ヶー]{2,8}$/.test(after)){
+      return { from: instEnd, to: end };
+    }
+    /* 切り分けられない場合は機関名の後ろ全体を隠す（氏名の漏れを防ぐ） */
+    if (end - instEnd >= 2) return { from: instEnd, to: Math.min(end, instEnd + 20) };
+    return null;
+  }
+  if (hasInstitution) return null; /* 機関名だけの値は隠さない */
+
+  /* 住所・機関らしい前置き＋氏名（東京都立川市 山田 太郎 など）は
+     単語区切りの末尾側を氏名とする。氏名そのものが長い場合は全体を隠す */
+  if (end - start > 8 && bounds.length){
+    var head = c.slice(start, bounds[bounds.length - 1]);
+    if (/(都|道|府|県|市|区|町|村|相談|支援|事業|病院|施設|学校|会社|法人|センター|担当|家族|連絡|緊急)/.test(head) ||
+        /[A-Za-z0-9]/.test(head)){
+      for (var u = 0; u < bounds.length; u++){
+        if (end - bounds[u] >= 2 && end - bounds[u] <= 6){
+          return { from: bounds[u], to: end };
+        }
+      }
+    }
+  }
+  /* 氏名の末尾に性別が続いた場合（山田太郎男）だけ末尾を切る */
+  var to = end;
+  if (to - start >= 4 && /[男女]$/.test(c.slice(start, to))) to--;
+  if (to - start < 2) return null;
+  if (!/^[一-龥々ぁ-んァ-ヶー\uD800-\uDFFF]+$/.test(c.slice(start, to))){
+    /* 英字混じり等は氏名らしい末尾部分だけを取る */
+    var tailM = c.slice(start, to).match(/([一-龥々ぁ-んァ-ヶー]{2,8})$/);
+    if (tailM) return { from: to - tailM[1].length, to: to };
+    return null;
+  }
+  return { from: start, to: Math.min(to, start + 20) };
+}
+
+/* 「様・さん」付き表記の直前から個人名を取り出す。
+   「緊急時は母の山田花子さん」「担当者の鈴木次郎さん」のように
+   文の前置きが付いていても、氏名全体だけを返す */
+function parseHonorificName(compact, boundaries){
+  if (!compact) return null;
+  var c = compact.replace(/([ァ-ヶぁ-ん])-(?=[ァ-ヶぁ-ん]|$)/g, "$1ー");
+  if (SAMA_STOP.indexOf(c) >= 0) return null;
+  if (["患者","相談者","希望者","入居者","通所者"].indexOf(c) >= 0) return null;
+  if (/^[ァ-ヶー]+$/.test(c) && c.length < 3) return null;
+  var offset = 0;
+  var prefixes = ROLE_PREFIXES.concat(["緊急時","緊急","連絡先","患者","相談者","希望者","お客","関係者"]);
+  var moved = true;
+  while (moved){
+    moved = false;
+    var rest = c.slice(offset);
+    for (var r = 0; r < prefixes.length; r++){
+      var pre = prefixes[r];
+      if (rest.indexOf(pre) === 0 && rest.length > pre.length + 1){
+        offset += pre.length;
+        while (offset < c.length && "・/／:：()（）[]【】、。-のはがをにへとも".indexOf(c[offset]) >= 0) offset++;
+        moved = true;
+        break;
+      }
+    }
+  }
+  var value = c.slice(offset);
+  /* 動詞句の後ろ（通所している山田太郎さん等） */
+  var verb = value.match(/.*(?:ている|している|しております|しています|でした|ました|です|ます)([一-龥々ぁ-んァ-ヶー]{2,8})$/);
+  if (verb && verb[1].length < value.length){
+    offset += value.length - verb[1].length;
+    value = verb[1];
+  } else {
+    /* 助詞の後ろ（母の山田花子・時は山田花子等）。末尾側が氏名らしい場合だけ */
+    for (var i = value.length - 2; i >= 1; i--){
+      if ("のはがをにへとも・、".indexOf(value[i]) >= 0){
+        var tail = value.slice(i + 1);
+        if (tail.length >= 2 && tail.length <= 8 &&
+            /^[一-龥々ぁ-んァ-ヶー]+$/.test(tail) &&
+            SAMA_STOP.indexOf(tail) < 0 && !/[皆方者員師]$/.test(tail)){
+          offset += i + 1;
+          value = tail;
+        }
+        break;
+      }
+    }
+  }
+  if (SAMA_STOP.indexOf(value) >= 0) return null;
+  if (["患者","相談者","希望者","入居者","通所者"].indexOf(value) >= 0) return null;
+  if (/[皆方者員師]$/.test(value) && value.length <= 4) return null;
+  var bounds = (boundaries || []).filter(function(b){ return b > offset; })
+    .map(function(b){ return b - offset; });
+  var parsed = parsePersonalName(value, bounds, null);
+  if (parsed) return { from: offset + parsed.from, to: offset + parsed.to };
+  /* 前置きと切り分けられない長い漢字列は、末尾6文字を隠して姓の漏れを防ぐ。
+     かなだけの長い氏名は全体を隠す */
+  if (/^[ァ-ヶーぁ-ん]+$/.test(value) && value.length >= 3){
+    return { from: offset, to: c.length };
+  }
+  if (/^[一-龥々]+$/.test(value) && value.length > 8){
+    return { from: c.length - 6, to: c.length };
+  }
+  return null;
+}
+
+/* 空白入りの値文字列から compact と単語区切り位置を作る */
+function compactWithBounds(str){
+  var compact = "", bounds = [], prevSpace = true;
+  for (var i = 0; i < str.length; i++){
+    if (/[\s　]/.test(str[i])){ prevSpace = true; continue; }
+    if (prevSpace && compact.length) bounds.push(compact.length);
+    compact += str[i];
+    prevSpace = false;
+  }
+  return { compact: compact, bounds: bounds };
+}
+
 function detectSpans(rawText, opts){
   var text = normalizeText(rawText);
   var spans = [];
@@ -652,96 +876,87 @@ function detectSpans(rawText, opts){
 
   /* 氏名（ラベル付き。ラベル・氏名とも文字間の空白を許容） */
   if (opts.name){
-    /* 値（空白除去済み）を氏名として整える。次の項目名・敬称・文の続きで切り取り、
-       長い氏名は棄却せず上限（20文字）まで隠す。氏名でなければ null */
-    function cleanNameValue(compact){
-      var v = compact;
-      v = v.replace(/^(は|が)/, "");
-      for (var r = 0; r < NAME_VALUE_REJECT.length; r++){
-        if (v.indexOf(NAME_VALUE_REJECT[r]) === 0) return null;
-      }
-      var stops = ["緊急連絡先","生年月日","電話番号","障害支援区分","支援区分","受給者証","交付年月日","有効期限","連絡先","保護者","利用者","申請者","担当者","主治医","家族","本人","配偶者","性別","年齢","住所","電話","メール","先生","医師","様","さま","さん","です","ます","である","でした","ました"];
-      stops.sort(function(a,b){ return b.length - a.length; });
-      for (var k = 0; k < stops.length; k++){
-        var i = v.indexOf(stops[k]);
-        if (i >= 0) v = v.slice(0, i);
-      }
-      /* 「山田太郎は来所しました」のような文の続きは助詞の位置で切る */
-      var particle = v.search(/[はがをにへとも](?=[一-龥ぁ-ん]{0,8}(?:する|した|いる|ある|なる|来所|通所|住む|通う|行く|来る))/);
-      if (particle >= 2) v = v.slice(0, particle);
-      /* 氏名・性別欄で氏名の末尾に性別が続いた場合（山田太郎男）だけ末尾を切る。
-         女池太郎・男山太郎のように先頭・途中の男／女は氏名の一部として残す */
-      if (v.length >= 4 && /[男女]$/.test(v)) v = v.slice(0, -1);
-      if (v.length < 2) return null;
-      if (NAME_STOP.indexOf(v) >= 0) return null;
-      if (v.length > 20){
-        v = v.slice(0, 20);
-        if (/[\uD840-\uD87F]$/.test(v)) v = v.slice(0, -1); /* サロゲートペアを割らない */
-      }
-      return v;
+    function addNameSpan(val, valStart, parsed){
+      if (!parsed) return;
+      var from = parsed.from ? indexAfterNonSpace(val, parsed.from) : 0;
+      /* 区切りの空白は含めず、氏名の先頭文字から始める */
+      while (from < val.length && /[\s　]/.test(val[from])) from++;
+      add(valStart + from, valStart + indexAfterNonSpace(val, parsed.to), "name");
     }
-    /* 「氏名・性別」「氏名（フリガナ）」のように、ラベルの後ろに別の項目名が
-       付いている表形式にも対応する。担当者・主治医・家族・緊急連絡先などの
-       役割ラベルも同じ扱いにする */
+    /* 「氏名・性別」「氏名（フリガナ）」「氏名 性別 山田太郎」のように、
+       ラベルの後ろに別の項目名が付いている表形式にも対応する。
+       担当者・主治医・家族・緊急連絡先などの役割ラベルも同じ扱いにし、
+       値に機関名＋個人名が混ざる場合は個人名部分だけを隠す。
+       値の捕捉には英数字も含める（事業所EXP立川 鈴木次郎 等）が、
+       個人名の切り出し側で電話番号・次の項目ラベルで切り取る */
     var labelsByLen = NAME_LABELS.slice().sort(function(a,b){ return b.length - a.length; });
+    /* 値の捕捉は改行を越えない（次の行の項目を巻き込んで漏らさないため）。
+       ラベルと値の間だけ改行を許す */
     var labelRe = new RegExp("(?:" + labelsByLen.map(spacedSrc).join("|") + ")" +
-      "(?:[\\s　]*[・/／][\\s　]*(?:" + spacedSrc("性別") + "|" + spacedSrc("年齢") + "))?" +
-      "(?:[\\s　]*[（(][^）)]{0,12}[）)])?[\\s　]*:?\\s*(" + NAME_CHAR_SRC + "(?:[\\s　]*" + NAME_CHAR_SRC + "){0,27})", "g");
-    run(labelRe, "name", function(m){
-      var val = m[1];
-      var start = m.index + m[0].indexOf(val);
-      var compact = cleanNameValue(compactOf(val));
-      if (!compact) return;
-      add(start, start + indexAfterNonSpace(val, compact.length), "name");
-    });
+      "(?:[ 　]*[・/／][ 　]*(?:" + spacedSrc("性別") + "|" + spacedSrc("年齢") + "|" + spacedSrc("フリガナ") + "))?" +
+      "(?:[ 　]*[（(][^）)\n]{0,12}[）)])?" +
+      "(?:[ 　]+(?:" + spacedSrc("性別") + "|" + spacedSrc("年齢") + "))?" +
+      "[ 　]*[:：]?[ 　\n]*(?:は|が)?[ 　]*" +
+      "((?:" + NAME_CHAR_SRC + "|[A-Za-z0-9])(?:[ 　]*(?:" + NAME_CHAR_SRC + "|[A-Za-z0-9])){1,39})", "g");
+    /* 値の捕捉が次の項目ラベルまで伸びても、氏名の終わりから再検索して
+       次の項目（主治医の次の計画作成担当者等）を取りこぼさない */
+    (function(){
+      var m;
+      while ((m = labelRe.exec(text)) !== null){
+        var val = m[1];
+        var start = m.index + m[0].indexOf(val);
+        var cb = compactWithBounds(val);
+        var parsed = parsePersonalName(cb.compact, cb.bounds, null);
+        addNameSpan(val, start, parsed);
+        var resume = parsed ? start + indexAfterNonSpace(val, parsed.to) : start;
+        labelRe.lastIndex = Math.max(m.index + 1, resume);
+      }
+    })();
     /* 続柄ラベル（母：山田花子／父（山田太郎）など）。単漢字のラベルは
        区切りがある場合だけ氏名として扱い、母親・母子手帳などの誤検出を防ぐ */
-    var kinRe = new RegExp("(?:祖父|祖母|配偶者|長男|長女|次男|次女|父|母|妻|夫|兄|弟|姉|妹|子)" +
-      "(?:[\\s　]*[：:]|[\\s　]+)[\\s　]*(" + NAME_CHAR_SRC + "(?:[\\s　]*" + NAME_CHAR_SRC + "){0,27})", "g");
-    run(kinRe, "name", function(m){
-      var val = m[1];
-      var start = m.index + m[0].indexOf(val);
-      var compact = cleanNameValue(compactOf(val));
-      if (!compact) return;
-      add(start, start + indexAfterNonSpace(val, compact.length), "name");
-    });
-    var kinParenRe = new RegExp("(?:祖父|祖母|配偶者|長男|長女|次男|次女|父|母|妻|夫|兄|弟|姉|妹|子|家族|緊急連絡先)" +
-      "[\\s　]*[（(][\\s　]*(" + NAME_CHAR_SRC + "(?:[\\s　]*" + NAME_CHAR_SRC + "){0,19})[\\s　]*[）)]", "g");
+    var kinRe = new RegExp("(?<![一-龥々ぁ-んァ-ヶー])(?:祖父|祖母|配偶者|長男|長女|次男|次女|父|母|妻|夫|兄|弟|姉|妹|子)" +
+      "(?:[ 　]*[：:][ 　\n]*|[ 　]+)[ 　]*(" + NAME_CHAR_SRC + "(?:[ 　]*" + NAME_CHAR_SRC + "){1,27})", "g");
+    (function(){
+      var m;
+      while ((m = kinRe.exec(text)) !== null){
+        var val = m[1];
+        var start = m.index + m[0].indexOf(val);
+        var cb = compactWithBounds(val);
+        var parsed = parsePersonalName(cb.compact, cb.bounds, null);
+        addNameSpan(val, start, parsed);
+        var resume = parsed ? start + indexAfterNonSpace(val, parsed.to) : start;
+        kinRe.lastIndex = Math.max(m.index + 1, resume);
+      }
+    })();
+    var kinParenRe = new RegExp("(?<![一-龥々ぁ-んァ-ヶー])(?:祖父|祖母|配偶者|長男|長女|次男|次女|父|母|妻|夫|兄|弟|姉|妹|子|家族|緊急連絡先)" +
+      "[ 　]*[（(][ 　]*(" + NAME_CHAR_SRC + "(?:[ 　]*" + NAME_CHAR_SRC + "){1,19})[ 　]*[）)]", "g");
     run(kinParenRe, "name", function(m){
       var val = m[1];
       var start = m.index + m[0].indexOf(val);
-      var compact = cleanNameValue(compactOf(val));
-      if (!compact) return;
-      add(start, start + indexAfterNonSpace(val, compact.length), "name");
+      var cb = compactWithBounds(val);
+      addNameSpan(val, start, parsePersonalName(cb.compact, cb.bounds, null));
     });
-    /* 氏名（様・さま・さん・先生付き。カナ表記と異体字、文字間の空白を許容） */
-    var samaRe = new RegExp("((" + NAME_CHAR_SRC + "[\\s　]*){2,12}?)(?:様|さま|さん|先生)(?![一-龥])", "g");
+    /* 氏名（様・さま・さん・先生付き。カナ表記と異体字、文字間の空白を許容）。
+       「緊急時は母の山田花子さん」「担当者の鈴木次郎さん」のように
+       前置きが付いていても、姓から氏名全体を隠す */
+    var samaRe = new RegExp("((" + NAME_CHAR_SRC + "[ 　]*){2,14}?)(?:様|さま|さん|先生)(?![一-龥])", "g");
     run(samaRe, "name", function(m){
-      var val = m[1], start = m.index;
-      var compact = compactOf(val);
-      /* カナだけの場合は3文字以上（ヤマダさん等）。短い一般語の誤検出を減らす */
-      if (/^[ァ-ヶー]+$/.test(compact) && compact.length < 3) return;
-      if (/^[とや]/.test(compact) && compact.length > 3){
-        start += indexAfterNonSpace(val, 1);
-        val = val.slice(indexAfterNonSpace(val, 1));
-        compact = compact.slice(1);
+      var val = m[1];
+      var cb = compactWithBounds(val);
+      var parsed = parseHonorificName(cb.compact, cb.bounds);
+      /* 英数字の直後から始まる捕捉は、事業所名の地名部分
+         （EXP立川山田太郎さん等）を含むことがあるため先頭2文字を外す */
+      if (parsed && parsed.from === 0 && cb.compact.length >= 6 &&
+          m.index > 0 && /[A-Za-z0-9]/.test(text[m.index - 1])){
+        parsed = { from: 2, to: parsed.to };
       }
-      ["緊急連絡先","保護者","利用者","申請者","担当者","担当","家族","主治医","本人"].forEach(function(pre){
-        if (compact.indexOf(pre) === 0 && compact.length > pre.length + 1){
-          start += indexAfterNonSpace(val, pre.length);
-          val = val.slice(indexAfterNonSpace(val, pre.length));
-          compact = compact.slice(pre.length);
-        }
-      });
-      if (SAMA_STOP.indexOf(compact) >= 0) return;
-      compact = cleanNameValue(compact);
-      if (compact) add(start, start + indexAfterNonSpace(val, compact.length), "name");
+      addNameSpan(val, m.index, parsed);
     });
   }
 
   /* 住所（OCRの文字間空白を許容。空白を除いた形で解析し、元の位置へ戻す） */
   if (opts.address){
-    var ADDRESS_CUT = ["緊急連絡先","電話番号","生年月日","障害支援区分","支援区分","受給者証","交付年月日","有効期限","メールアドレス","連絡先","担当者","主治医","電話","氏名","性別","年齢","メール","携帯","TEL","FAX","〒"];
+    var ADDRESS_CUT = ["緊急連絡先","電話番号","生年月日","障害支援区分","支援区分","利用事業所","事業所名","施設名","受給者証","交付年月日","有効期限","メールアドレス","連絡先","計画作成担当者","担当者","主治医","家族","電話","氏名","性別","年齢","メール","携帯","TEL","FAX","〒"];
     /* fromIdx から空白を除いた文字列と対応表を作る。次の項目ラベルや文の区切りで止める。
        （101号室）のような括弧書きは住所の一部として含める。改行（折り返し）も
        空白として読み飛ばすため、複数行にわたる住所も続けて拾える */
@@ -767,7 +982,7 @@ function detectSpans(rawText, opts){
        Nビルディング302）や部屋番号（101号室・2階・2F・（101号室））を末尾まで
        含めるため、番地のあとは次の項目ラベル・文の区切りまで広く取る。
        札幌式（北1条西2丁目）や京都式（烏丸通三条上ル）も途中で切らない */
-    var ADDRESS_STOP_RE = /(緊急連絡先|電話番号|生年月日|障害支援区分|支援区分|受給者証|交付年月日|有効期限|メールアドレス|連絡先|担当者|主治医|電話|氏名|性別|年齢|メール|携帯|在住|に住|にあり|に所在|へ引|徒歩|付近|の近く|です|ます|である|でした|TEL|FAX|〒)/;
+    var ADDRESS_STOP_RE = /(緊急連絡先|電話番号|生年月日|障害支援区分|支援区分|利用事業所|事業所名|施設名|受給者証|交付年月日|有効期限|メールアドレス|連絡先|計画作成担当者|担当者|主治医|家族|電話|氏名|性別|年齢|メール|携帯|在住|に住|にあり|に所在|へ引|徒歩|付近|の近く|です|ます|である|でした|TEL|FAX|〒)/;
     function addressTailLength(tail){
       if (!tail) return 0;
       var stopM = tail.match(ADDRESS_STOP_RE);
@@ -815,6 +1030,11 @@ function detectSpans(rawText, opts){
       var cityLen = cityM ? cityM[0].length : 0;
       var tail = rest.slice(cityLen);
       if (!cityM && prefLen > 0 && !/[0-9]/.test(tail)) return; /* 「東京都庁」等の誤検出防止 */
+      /* 文中の言及（「氏名・住所・番号等はすべて架空」等）は住所として扱わない。
+         実際の住所らしい並び（市区町村・番地・丁目・建物名等）がある場合だけ検出する */
+      if (/^[・、はがをにへとも]/.test(rest)) return;
+      if (prefLen === 0 && !cityM && !/[0-9]/.test(tail) &&
+          !/(丁目|番地|号室|階|ビル|マンション|ハイツ|コーポ|メゾン|アパート|荘|館|方)/.test(tail)) return;
       if (requireDigit && !/[0-9]/.test(tail) && tail.indexOf("丁目") < 0) return;
       var tailLen = addressTailLength(tail);
       var consumed = prefLen + cityLen + tailLen;
@@ -896,19 +1116,33 @@ function detectSpans(rawText, opts){
     });
   }
 
-  /* 生年月日・年齢（ラベル付き。元号・数字の間の空白を許容） */
+  /* 生年月日・年齢（ラベル付き。元号・数字の間の空白を許容。
+     「平成 2 年 1 月 1 日（36歳）」のように空白が入っても検出する） */
   if (opts.birth){
     var eraSrc = "(?:" + ["昭和","平成","令和","大正","明治"].map(spacedSrc).join("|") + ")";
-    var birthRe = new RegExp("(?:" + spacedSrc("生年月日") + "|" + spacedSrc("誕生日") + ")[\\s　]*:?[\\s　]*(" +
-      eraSrc + "[\\s　]*(?:元|\\d(?:[\\s　]*\\d)?)[\\s　]*[年\\/.-][\\s　]*\\d(?:[\\s　]*\\d)?[\\s　]*[月\\/.-][\\s　]*\\d(?:[\\s　]*\\d)?[\\s　]*日?" +
+    var dateSrc = "(?:" + eraSrc + "[\\s　]*(?:元|\\d(?:[\\s　]*\\d)?)[\\s　]*[年\\/.-][\\s　]*\\d(?:[\\s　]*\\d)?[\\s　]*[月\\/.-][\\s　]*\\d(?:[\\s　]*\\d)?[\\s　]*日?" +
       "|[MTSHR][\\s　]*(?:元|\\d(?:[\\s　]*\\d)?)[\\s　]*[年\\/.-][\\s　]*\\d(?:[\\s　]*\\d)?[\\s　]*[月\\/.-][\\s　]*\\d(?:[\\s　]*\\d)?[\\s　]*日?" +
-      "|\\d(?:[\\s　]*\\d){3}[\\s　]*[年\\/.-][\\s　]*\\d(?:[\\s　]*\\d)?[\\s　]*[月\\/.-][\\s　]*\\d(?:[\\s　]*\\d)?[\\s　]*日?)" +
-      "(?:[\\s　]*[（(][\\s　]*\\d(?:[\\s　]*\\d){0,2}[\\s　]*歳[\\s　]*[）)])?", "g");
+      "|\\d(?:[\\s　]*\\d){3}[\\s　]*[年\\/.-][\\s　]*\\d(?:[\\s　]*\\d)?[\\s　]*[月\\/.-][\\s　]*\\d(?:[\\s　]*\\d)?[\\s　]*日?)";
+    var ageTailSrc = "(?:[\\s　]*[（(][\\s　]*\\d(?:[\\s　]*\\d){0,2}[\\s　]*歳[\\s　]*[）)])?";
+    /* ラベルと値の間に性別・年齢等の別項目が入る表
+       （生年月日 性別 平成2年1月1日 男）にも対応する */
+    var birthRe = new RegExp("(?:" + spacedSrc("生年月日") + "|" + spacedSrc("誕生日") + ")" +
+      "(?:[\\s　]*[・/／:：][\\s　]*|[\\s　]+)?" +
+      "(?:(?:" + spacedSrc("性別") + "|" + spacedSrc("年齢") + ")[\\s　]*[:：]?[\\s　]*(?:男|女|男性|女性)?[\\s　]*)?" +
+      "(?:[（(][^）)]{0,8}[）)][\\s　]*)?" +
+      "(" + dateSrc + ")" + ageTailSrc, "g");
     run(birthRe, "birth", function(m){
       var start = m.index + m[0].indexOf(m[1]);
-      add(start, m.index + m[0].length, "birth"); /* 後ろの（23歳）も含める */
+      add(start, m.index + m[0].length, "birth"); /* 後ろの（36歳）も含める */
     });
-    var ageRe = new RegExp(spacedSrc("年齢") + "[\\s　]*:?[\\s　]*(\\d(?:[\\s　]*\\d){0,2}[\\s　]*歳)", "g");
+    /* 年齢付きの日付は、ラベルが別セル・別行にあっても生年月日として隠す
+       （作成日など年齢の付かない日付は候補止まりのまま） */
+    var birthAgeRe = new RegExp("(" + dateSrc + ")" +
+      "[\\s　]*[（(][\\s　]*\\d(?:[\\s　]*\\d){0,2}[\\s　]*歳[\\s　]*[）)]", "g");
+    run(birthAgeRe, "birth", function(m){
+      add(m.index, m.index + m[0].length, "birth");
+    });
+    var ageRe = new RegExp(spacedSrc("年齢") + "[\\s　]*[:：]?[\\s　]*(\\d(?:[\\s　]*\\d){0,2}[\\s　]*歳)", "g");
     run(ageRe, "birth", function(m){
       var start = m.index + m[0].indexOf(m[1]);
       add(start, start + m[1].length, "birth");
@@ -992,7 +1226,10 @@ var LABEL_DEFS = [
   { type:"phone",   labels:["緊急連絡先電話番号","電話番号","携帯電話番号","携帯電話","連絡先電話","電話","TEL","携帯"] },
   { type:"email",   labels:["メールアドレス","E-mail","EMAIL","メール"] },
   { type:"postal",  labels:["郵便番号","〒"] },
-  { type:"number",  labels:["受給者証番号","受給者番号","被保険者番号","保険者番号","利用者番号","個人番号","マイナンバー","証番号"] }
+  { type:"number",  labels:["受給者証番号","受給者番号","被保険者番号","保険者番号","利用者番号","個人番号","マイナンバー","証番号"] },
+  /* 隠さない項目のラベル。値の収集をここで止め、ラベルとその値
+     （障害支援区分の「区分3」、利用事業所名、性別など）を隠さない */
+  { type:"barrier", labels:["障害支援区分","支援区分","利用事業所","事業所名","施設名","サービス名","利用サービス","性別","作成日","交付年月日","有効期限","計画期間","支給量","利用日数","通所日数"] }
 ];
 var LABEL_FLAT = [];
 LABEL_DEFS.forEach(function(d){
@@ -1072,7 +1309,7 @@ function spatialDetect(items, opts, pageW, pageH){
   /* ---- ラベルの位置を見つける ---- */
   var occs = [];
   LABEL_FLAT.forEach(function(def){
-    if (!opts[def.type]) return;
+    if (def.type !== "barrier" && !opts[def.type]) return;
     frags.forEach(function(f){
       /* 1断片に複数ラベルが入っている場合（氏名：山田太郎 住所：…）も
          すべて拾う。断片の先頭付近でなくても、行の途中にあるラベルを拾う */
@@ -1091,7 +1328,7 @@ function spatialDetect(items, opts, pageW, pageH){
           if (!okKin) continue;
           if (before && !/[：:・／/()（）]/.test(before) && pos > 0) continue;
         }
-        occs.push({ type: def.type, label: def.label, frags: [f],
+        occs.push({ type: def.type, label: def.label, kin: !!def.kin, frags: [f],
           startInFirst: pos, endInLast: pos + def.label.length, suffix: suffix });
       }
       if (f.compact.length < def.label.length && def.label.indexOf(f.compact) === 0){
@@ -1110,7 +1347,7 @@ function spatialDetect(items, opts, pageW, pageH){
         }
         if (acc.indexOf(def.label) === 0){
           var last = seq[seq.length - 1];
-          occs.push({ type: def.type, label: def.label, frags: seq,
+          occs.push({ type: def.type, label: def.label, kin: !!def.kin, frags: seq,
             startInFirst: 0,
             endInLast: last.compact.length - (acc.length - def.label.length),
             suffix: acc.slice(def.label.length) });
@@ -1138,6 +1375,9 @@ function spatialDetect(items, opts, pageW, pageH){
     if (share) return;
     /* 文章中の言及（「電話番号を教えてください」「氏名を記入」等）はラベルとして扱わない */
     if (/^[をにへが]/.test(occ.suffix)) return;
+    if (/^・/.test(occ.suffix) && /(等は|すべて|架空)/.test(occ.suffix)) return;
+    if (/^[とも]/.test(occ.suffix) &&
+        BARRIER_LABELS.some(function(w){ return occ.suffix.slice(1).indexOf(w) === 0; })) return;
     usedRanges.push(range);
     var last = occ.frags[occ.frags.length - 1];
     var r1 = charRect(first, occ.startInFirst, occ.startInFirst + 1);
@@ -1163,9 +1403,16 @@ function spatialDetect(items, opts, pageW, pageH){
   /* ---- ラベルの右／下にある値の断片を集める ---- */
   var MAX_LEN = { name:30, birth:26, phone:22, email:70, postal:14, number:44, address:90 };
   function labelBarrier(occ, fromX, toX){
-    /* 値の途中に別の項目のラベルがある場合は、その先の列の値を集めない */
+    /* 値の途中に別の項目のラベルがある場合は、その先の列の値を集めない。
+       ただし「氏名 性別 山田太郎」「生年月日 性別 平成2年…」のように
+       性別・年齢ラベルが値の前にある表では、その先の値を集める */
     return keptOccs.some(function(o){
-      return o !== occ && rowBand(occ, o) && o.x >= fromX - 2 && o.x < toX;
+      if (o === occ || !rowBand(occ, o) || o.x < fromX - 2 || o.x >= toX) return false;
+      if (o.type === "barrier" && (o.label === "性別" || o.label === "年齢") &&
+          (occ.type === "name" || occ.type === "birth")) return false;
+      /* 家族欄の値「母 山田花子」の続柄は値の一部なので障壁にしない */
+      if (o.kin && occ.type === "name") return false;
+      return true;
     });
   }
   function collectRight(occ){
@@ -1182,9 +1429,9 @@ function spatialDetect(items, opts, pageW, pageH){
          （ラベル列が広い表では値まで80pt以上空くことがある） */
       var meaningful = (occ.suffix + out.map(function(g){ return g.compact; }).join(""))
         .replace(/[・/／:：()（）]/g, "").replace(/性別|年齢/g, "");
-      var limit = !meaningful ? Math.max(160, occ.h * 13) : Math.max(44, occ.h * 4.2);
+      var limit = !meaningful ? Math.max(330, occ.h * 22) : Math.max(96, occ.h * 7);
       if (gap > limit) break;
-      if (f.x - occ.endX > pageW * (occ.type === "address" ? 0.72 : 0.55)) break;
+      if (f.x - occ.endX > pageW * (occ.type === "address" ? 0.85 : 0.8)) break;
       out.push(f); prevEnd = f.x2; total += f.compact.length;
       if (total > (MAX_LEN[occ.type] || 40)) break;
     }
@@ -1247,19 +1494,28 @@ function spatialDetect(items, opts, pageW, pageH){
     return collected;
   }
   function charsOf(occ, valueFrags){
-    var chars = [];
+    var chars = [], boundaries = [];
     var last = occ.frags[occ.frags.length - 1];
     for (var i = occ.endInLast; i < last.compact.length; i++){
       var r = charRect(last, i, i + 1);
       chars.push({ ch: last.compact[i], x: r.x, y: r.y, w: r.w, h: r.h });
     }
     valueFrags.forEach(function(f){
+      if (chars.length) boundaries.push(chars.length);
       for (var j = 0; j < f.compact.length; j++){
         var rr = charRect(f, j, j + 1);
         chars.push({ ch: f.compact[j], x: rr.x, y: rr.y, w: rr.w, h: rr.h });
       }
     });
+    chars.boundaries = boundaries;
     return chars;
+  }
+  function sliceChars(chars, from){
+    var out = chars.slice(from);
+    out.boundaries = (chars.boundaries || [])
+      .filter(function(b){ return b > from; })
+      .map(function(b){ return b - from; });
+    return out;
   }
 
   /* ---- 値の判定（種類ごと） ---- */
@@ -1268,7 +1524,7 @@ function spatialDetect(items, opts, pageW, pageH){
     while (i < text.length && "・/／:：()（）[]【】、。-".indexOf(text[i]) >= 0) i++;
     return i;
   }
-  var VALUE_STOPS = ["緊急連絡先","生年月日","電話番号","障害支援区分","支援区分","受給者証","交付年月日","有効期限","性別","住所","電話","メール","氏名","年齢","男性","女性","保護者","利用者","申請者","担当者","主治医","家族","本人","配偶者","先生","医師","様","さん"];
+  var VALUE_STOPS = ["緊急連絡先","生年月日","電話番号","障害支援区分","支援区分","利用事業所","事業所名","施設名","サービス名","利用サービス","受給者証","交付年月日","有効期限","性別","住所","電話","メール","氏名","年齢","男性","女性","保護者","利用者","申請者","計画作成担当者","担当者","主治医","家族","本人","配偶者","先生","医師","様","さん"];
   function stopAt(text, i){
     for (var k = 0; k < VALUE_STOPS.length; k++){
       if (text.indexOf(VALUE_STOPS[k], i) === i) return VALUE_STOPS[k];
@@ -1278,46 +1534,39 @@ function spatialDetect(items, opts, pageW, pageH){
   function isNameChar(ch){
     return /[一-龥々ぁ-んァ-ヶー\uD800-\uDFFF]/.test(ch);
   }
-  function parseName(text){
+  function parseName(text, boundaries, label){
     var i = skipSep(text, 0);
     ["性別","年齢","フリガナ","ふりがな"].forEach(function(w){
       if (text.indexOf(w, i) === i) i = skipSep(text, i + w.length);
     });
     if (text[i] === "は" || text[i] === "が") i++;
     i = skipSep(text, i);
-    /* 担当者会議・家族構成・本人確認など、氏名でない値の先頭語は棄却する */
-    for (var r = 0; r < NAME_VALUE_REJECT.length; r++){
-      if (text.indexOf(NAME_VALUE_REJECT[r], i) === i) return { kind: "none" };
+    /* 続柄・機関名が混ざる値（母山田花子／立川総合病院佐藤一郎／
+       相談支援事業所ひまわり鈴木次郎）から個人名だけを取り出す。
+       ラベル自体や次の項目（利用事業所・障害支援区分等）は含めない */
+    var bounds = (boundaries || []).filter(function(b){ return b > i; })
+      .map(function(b){ return b - i; });
+    var parsed = parsePersonalName(text.slice(i), bounds, label);
+    if (parsed) return { kind: "auto", from: i + parsed.from, to: i + parsed.to };
+    if (i < text.length && isNameChar(text[i]) && !stopAt(text, i)){
+      return { kind: "candidate", from: i, to: i + 1 };
     }
-    var start = i;
-    while (i < text.length && i - start < 22){
-      var ch = text[i];
-      if (!isNameChar(ch)) break;
-      if (i > start && stopAt(text, i)) break;
-      /* 性別欄の男／女は、氏名のあとに単独で続く場合だけ止める。
-         女池太郎・男山太郎のように氏名の一部である場合は止めない */
-      if (i - start >= 2 && (ch === "男" || ch === "女") &&
-          (i + 1 >= text.length || !isNameChar(text[i + 1]))) break;
-      i++;
-    }
-    var len = i - start;
-    /* 15文字以上の氏名も棄却せず、上限まで自動で隠す */
-    if (len >= 2 && NAME_STOP.indexOf(text.slice(start, i)) < 0){
-      return { kind: "auto", from: start, to: i };
-    }
-    if (len >= 1) return { kind: "candidate", from: start, to: i };
-    var romaji = text.slice(start).match(/^[A-Za-z][A-Za-z.\-]{2,}/);
-    if (romaji) return { kind: "candidate", from: start, to: start + romaji[0].length };
+    var romaji = text.slice(i).match(/^[A-Za-z][A-Za-z.\-]{2,}/);
+    if (romaji) return { kind: "candidate", from: i, to: i + romaji[0].length };
     return { kind: "none" };
   }
   function parseBirth(text, label){
     var i = skipSep(text, 0);
+    ["性別","年齢"].forEach(function(w){
+      if (text.indexOf(w, i) === i) i = skipSep(text, i + w.length);
+    });
     if (text[i] === "は" || text[i] === "が") i++;
+    i = skipSep(text, i);
     var rest = text.slice(i);
     var m = rest.match(/(昭和|平成|令和|大正|明治)(元|[0-9]{1,2})[年\/.\-][0-9]{1,2}[月\/.\-][0-9]{1,2}日?/) ||
             rest.match(/[MTSHR](元|[0-9]{1,2})[年\/.\-][0-9]{1,2}[月\/.\-][0-9]{1,2}日?/) ||
             rest.match(/[0-9]{4}[年\/.\-][0-9]{1,2}[月\/.\-][0-9]{1,2}日?/);
-    if (m && m.index <= 3){
+    if (m && m.index <= 6){
       var to = i + m.index + m[0].length;
       var age = text.slice(to).match(/^[（(]?[0-9]{1,3}歳[）)]?/);
       if (age) to += age[0].length;
@@ -1386,7 +1635,7 @@ function spatialDetect(items, opts, pageW, pageH){
   }
   function parseAddress(text){
     var i = skipSep(text, 0);
-    var postalHead = text.slice(i).match(/^(?:〒[0-9]{7}|[0-9]{3}-[0-9]{4})/);
+    var postalHead = text.slice(i).match(/^(?:〒[0-9]{3}-[0-9]{4}|〒[0-9]{7}|[0-9]{3}-[0-9]{4})/);
     if (postalHead) i += postalHead[0].length;
     var start = i, end = i;
     while (end < text.length){
@@ -1397,6 +1646,10 @@ function spatialDetect(items, opts, pageW, pageH){
     while (end > start && "・/／:：()（）-".indexOf(text[end - 1]) >= 0) end--;
     if (end - start < 3) return { kind: "none" };
     var value = text.slice(start, end);
+    /* 文中の言及（「住所・番号等はすべて架空」等）は住所として扱わない */
+    if (/^(番号等|氏名|電話|メール)/.test(value) || /(等は|すべて架空|架空のもの)/.test(value)){
+      return { kind: "none" };
+    }
     var pref = null;
     PREFS.forEach(function(p){ if (value.indexOf(p) === 0) pref = p; });
     var prefLen = pref ? pref.length : 0;
@@ -1414,9 +1667,9 @@ function spatialDetect(items, opts, pageW, pageH){
     }
     return { kind: "auto", from: start + keep, to: end };
   }
-  function parseValue(occ, text){
+  function parseValue(occ, text, boundaries){
     switch (occ.type){
-      case "name": return parseName(text);
+      case "name": return parseName(text, boundaries, occ.label);
       case "birth": return parseBirth(text, occ.label);
       case "phone": return parsePhone(text);
       case "email": return parseEmail(text);
@@ -1428,21 +1681,22 @@ function spatialDetect(items, opts, pageW, pageH){
   }
 
   keptOccs.forEach(function(occ){
+    if (occ.type === "barrier") return; /* 隠さない項目は障壁としてだけ使う */
     var right = collectRight(occ);
     var valueFrags = right;
     if (occ.type === "address" && right.length){
       valueFrags = right.concat(collectAddressWrap(occ, right));
     }
     var chars = charsOf(occ, valueFrags);
-    var parsed = parseValue(occ, textOf(chars));
+    var parsed = parseValue(occ, textOf(chars), chars.boundaries);
     if (parsed.kind !== "auto"){
       /* 右側が候補止まり（1文字だけ等）でも、下のセルに値がある場合を試す */
       var below = collectBelow(occ);
       if (below.length){
         var belowChars = charsOf(occ, below);
         /* ラベル直後の断片内文字列（suffix）は下側の値には含めない */
-        belowChars = belowChars.slice(occ.suffix.length);
-        var belowParsed = parseValue(occ, textOf(belowChars));
+        belowChars = sliceChars(belowChars, occ.suffix.length);
+        var belowParsed = parseValue(occ, textOf(belowChars), belowChars.boundaries);
         if (belowParsed.kind === "auto" ||
             (belowParsed.kind === "candidate" &&
              (parsed.kind === "none" ||
@@ -1938,6 +2192,227 @@ function detectPage(page, pageIdx){
   return { detections: dets, candidates: cands.slice(0, 40),
            candidatesDropped: candDropped };
 }
+/* ================= 回帰テスト（ダミー書類） =================
+   サービス等利用計画形式のダミー（表＋本文）をOCR断片として再現し、
+   Gemini二次判定なし（ルール検出のみ）で漏れ・過剰マスキングがないか
+   確認する。コンソールで runMaskingRegressionTest() を実行すると
+   { pass, total, failures, detections } を返す */
+function runMaskingRegressionTest(){
+  var saved = {};
+  ["name","address","phone","email","postal","birth","number","addressKeep","gemini"]
+    .forEach(function(k){ saved[k] = settings[k]; });
+  settings.name = settings.address = settings.phone = settings.email =
+    settings.postal = settings.birth = settings.number = true;
+  settings.addressKeep = "city";
+  settings.gemini = false;
+  var failures = [], total = 0;
+  function check(cond, label){
+    total++;
+    if (!cond) failures.push(label);
+  }
+  function item(str, x, y, w){
+    return { str: str, x: x, y: y, w: w || Math.max(14, str.length * 13), h: 16 };
+  }
+  function covered(dets, it){
+    var cx = it.x + it.w / 2, cy = it.y + it.h / 2;
+    return dets.some(function(d){
+      return entryRects(d).some(function(r){
+        return cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h;
+      });
+    });
+  }
+  function overlaps(dets, it){
+    return dets.some(function(d){
+      return entryRects(d).some(function(r){
+        var ix = Math.min(r.x + r.w, it.x + it.w) - Math.max(r.x, it.x);
+        var iy = Math.min(r.y + r.h, it.y + it.h) - Math.max(r.y, it.y);
+        return ix > 2 && iy > 2;
+      });
+    });
+  }
+  var rows = [
+    ["フリガナ","ヤマダ タロウ"],["氏名","山田 太郎 様"],
+    ["生年月日","平成 2 年 1 月 1 日（36歳）"],["性別","男"],
+    ["住所","〒190-0022 東京都立川市錦町2-1-26 Nビルディング302号室"],
+    ["電話","090-1234-5678"],["メール","yamada.taro@example.co.jp"],
+    ["受給者証番号","1234567890"],["障害支援区分","区分3"],
+    ["家族","母 山田 花子 （同居）"],["緊急連絡先","山田 花子 080-9876-5432"],
+    ["主治医","立川総合病院 佐藤 一郎 医師"],
+    ["計画作成担当者","相談支援事業所ひまわり 鈴木 次郎"],
+    ["利用事業所","就労移行支援事業所EXP立川"]
+  ];
+  var noteText = "※本書類は動作確認用のダミーです。記載の氏名・住所・番号等はすべて架空のものです。";
+  var body = [
+    "山田太郎さんは、週5日通所して就職を目指したいと希望しています。",
+    "担当者の鈴木次郎さんとは月1回の面談を行います。",
+    "緊急時は母の山田花子さん（080-9876-5432）へ連絡してください。"
+  ];
+  var allDetections = [];
+
+  /* 1) 単語断片・広いラベル列の表＋本文 */
+  (function(){
+    var items = [], note = item(noteText, 40, 16, 720);
+    items.push(note);
+    var labelItems = {}, valueItems = {};
+    rows.forEach(function(r, i){
+      var y = 56 + i * 34;
+      var lab = item(r[0], 40, y);
+      labelItems[r[0]] = lab; items.push(lab);
+      valueItems[r[0]] = [];
+      var x = 300;
+      r[1].split(" ").forEach(function(tok){
+        var it = item(tok, x, y);
+        valueItems[r[0]].push(it); items.push(it);
+        x += tok.length * 13 + 26;
+      });
+    });
+    body.forEach(function(b, i){ items.push(item(b, 40, 560 + i * 30, 640)); });
+    var res = detectPage({ items: items, w: 850, h: 760, geminiDetections: [] }, 0);
+    var dets = res.detections;
+    allDetections = dets.map(function(d){
+      return d.type + ": " + d.text + (d.labelText ? "（" + d.labelText + "）" : "");
+    });
+    function valueCovered(label, idx){
+      return covered(dets, valueItems[label][idx]);
+    }
+    /* 漏れ1: 氏名は姓・名とも（空白あり） */
+    check(valueCovered("氏名", 0) && valueCovered("氏名", 1), "氏名 山田・太郎");
+    check(valueCovered("フリガナ", 0) && valueCovered("フリガナ", 1), "フリガナ");
+    /* 漏れ2: 生年月日（空白入り元号年月日＋年齢） */
+    check(valueItems["生年月日"].every(function(it){ return covered(dets, it); }),
+      "生年月日 平成2年1月1日（36歳）");
+    /* 漏れ3: 家族の値の氏名（ラベルは残す） */
+    check(valueCovered("家族", 1) && valueCovered("家族", 2), "家族 山田花子");
+    check(!covered(dets, labelItems["家族"]), "家族ラベルを隠さない");
+    /* 漏れ4: 緊急連絡先の氏名と電話 */
+    check(valueCovered("緊急連絡先", 0) && valueCovered("緊急連絡先", 1) &&
+          valueCovered("緊急連絡先", 2), "緊急連絡先 山田花子＋電話");
+    /* 漏れ5・6: 機関名＋個人名は個人名を隠す */
+    check(valueCovered("主治医", 1) && valueCovered("主治医", 2), "主治医 佐藤一郎");
+    check(valueCovered("計画作成担当者", 1) && valueCovered("計画作成担当者", 2),
+      "計画作成担当者 鈴木次郎");
+    /* 漏れ7・本文: 空白なし氏名＋さん */
+    var texts = dets.map(function(d){ return d.text.replace(/[\s　]/g, ""); }).join("|");
+    check(texts.indexOf("山田太郎") >= 0, "本文 山田太郎さん");
+    check(texts.indexOf("鈴木次郎") >= 0, "本文 鈴木次郎さん");
+    check(texts.indexOf("山田花子") >= 0, "本文 母の山田花子さん");
+    /* 過剰8: 障害支援区分のラベルと値は残す */
+    check(!covered(dets, labelItems["障害支援区分"]) &&
+          !covered(dets, valueItems["障害支援区分"][0]), "障害支援区分 区分3を残す");
+    /* 過剰9: 利用事業所ラベルは残す */
+    check(!covered(dets, labelItems["利用事業所"]), "利用事業所ラベルを隠さない");
+    /* 過剰10: 冒頭注記の「住所・番号等はすべて架空」は隠さない */
+    check(!overlaps(dets, note), "冒頭注記を隠さない");
+    /* ラベル全般を隠さない */
+    rows.forEach(function(r){
+      check(!covered(dets, labelItems[r[0]]), "ラベルを隠さない: " + r[0]);
+    });
+    /* その他の個人情報 */
+    check(valueCovered("電話", 0), "電話番号");
+    check(valueCovered("メール", 0), "メールアドレス");
+    check(valueCovered("受給者証番号", 0), "受給者証番号");
+    check(!covered(dets, valueItems["性別"][0]), "性別を残す");
+  })();
+
+  /* 2) 1文字ずつの断片 */
+  (function(){
+    var items = [];
+    rows.forEach(function(r, i){
+      var y = 56 + i * 34;
+      r[0].split("").forEach(function(ch, j){ items.push(item(ch, 40 + j * 15, y, 14)); });
+      var x = 230;
+      r[1].replace(/ /g, "").split("").forEach(function(ch){
+        items.push(item(ch, x, y, 13)); x += 15;
+      });
+    });
+    var res = detectPage({ items: items, w: 850, h: 620, geminiDetections: [] }, 0);
+    var texts = res.detections.map(function(d){
+      return d.text.replace(/[\s　]/g, "");
+    }).join("|");
+    ["山田太郎","平成2年1月1日","山田花子","佐藤一郎","鈴木次郎"].forEach(function(name){
+      check(texts.indexOf(name) >= 0, "1文字断片: " + name);
+    });
+    check(!res.detections.some(function(d){
+      return d.text.replace(/[\s　]/g, "").indexOf("障害支援区分") >= 0 ||
+             d.text.replace(/[\s　]/g, "").indexOf("利用事業所") >= 0;
+    }), "1文字断片: 障害支援区分・利用事業所ラベルを隠さない");
+  })();
+
+  /* 3) 1行に2組のラベル・値（性別／障害支援区分が隣の列） */
+  (function(){
+    var pairs = [
+      ["氏名","山田 太郎 様","性別","男"],
+      ["生年月日","平成2年1月1日（36歳）","障害支援区分","区分3"],
+      ["家族","母 山田 花子（同居）","緊急連絡先","山田 花子 080-9876-5432"],
+      ["主治医","立川総合病院 佐藤 一郎 医師","計画作成担当者","相談支援事業所ひまわり 鈴木 次郎"],
+      ["利用事業所","就労移行支援事業所EXP立川","受給者証番号","1234567890"]
+    ];
+    var items = [], keep = [];
+    pairs.forEach(function(r, i){
+      var y = 56 + i * 40;
+      items.push(item(r[0], 30, y));
+      items.push(item(r[1], 150, y, r[1].length * 12));
+      var lab2 = item(r[2], 470, y), val2 = item(r[3], 600, y, r[3].length * 12);
+      items.push(lab2); items.push(val2);
+      if (r[2] === "性別" || r[2] === "障害支援区分"){
+        keep.push(lab2); keep.push(val2);
+      }
+      if (r[0] === "利用事業所") keep.push(items[items.length - 4]);
+    });
+    var res = detectPage({ items: items, w: 900, h: 320, geminiDetections: [] }, 0);
+    var texts = res.detections.map(function(d){
+      return d.text.replace(/[\s　]/g, "");
+    }).join("|");
+    ["山田太郎","平成2年1月1日","山田花子","佐藤一郎","鈴木次郎"].forEach(function(name){
+      check(texts.indexOf(name) >= 0, "2組表: " + name);
+    });
+    keep.forEach(function(it){
+      check(!covered(res.detections, it), "2組表: 残す項目 " + it.str);
+    });
+  })();
+
+  /* 4) 文字列照合（テキスト貼り付け・行単位） */
+  (function(){
+    function spanTexts(t){
+      return detectSpans(t, settings).map(function(sp){
+        return sp.text.replace(/[\s　]/g, "");
+      }).join("|");
+    }
+    check(spanTexts("氏名 山田 太郎 様").indexOf("山田太郎") >= 0, "文字列: 氏名（空白あり）");
+    check(spanTexts("山田太郎さん").indexOf("山田太郎") >= 0, "文字列: 氏名（空白なし）");
+    check(spanTexts("生年月日 平成 2 年 1 月 1 日（36歳）").indexOf("36歳") >= 0,
+      "文字列: 生年月日＋年齢");
+    check(spanTexts("家族 母 山田 花子（同居）").indexOf("山田花子") >= 0, "文字列: 家族");
+    check(spanTexts("緊急時は母の山田花子さんへ連絡してください").indexOf("山田花子") >= 0,
+      "文字列: 母の山田花子さん");
+    check(spanTexts("計画作成担当者 相談支援事業所ひまわり 鈴木 次郎").indexOf("鈴木次郎") >= 0,
+      "文字列: 計画作成担当者");
+    check(detectSpans("障害支援区分 区分3", settings).length === 0, "文字列: 障害支援区分");
+    check(detectSpans("利用事業所 就労移行支援事業所EXP立川", settings).length === 0,
+      "文字列: 利用事業所");
+    check(detectSpans(noteText, settings).length === 0, "文字列: 冒頭注記");
+    /* 表全体を改行区切りで渡しても、次の行の項目を取りこぼさない */
+    var whole = rows.map(function(r){ return r[0] + " " + r[1]; }).join("\n") +
+      "\n" + body.join("");
+    var wholeTexts = spanTexts(whole);
+    ["ヤマダタロウ","山田太郎","平成2年1月1日","山田花子","佐藤一郎","鈴木次郎"]
+      .forEach(function(name){
+        check(wholeTexts.indexOf(name) >= 0, "文字列・表全体: " + name);
+      });
+    check(wholeTexts.indexOf("障害支援区分") < 0 &&
+          wholeTexts.indexOf("利用事業所") < 0 &&
+          wholeTexts.indexOf("区分3") < 0, "文字列・表全体: 残す項目");
+  })();
+
+  Object.keys(saved).forEach(function(k){ settings[k] = saved[k]; });
+  return {
+    pass: total - failures.length,
+    total: total,
+    failures: failures,
+    detections: allDetections
+  };
+}
+
 function candidateKey(c){
   return c.type + "|" + (c.text || "") + "|" + Math.round(c.rect.x) + "," +
     Math.round(c.rect.y) + "," + Math.round(c.rect.w) + "," + Math.round(c.rect.h);
@@ -3998,7 +4473,7 @@ function geminiLocate(line, page, targetText, category){
      除いた compact 上で照合するため「家／族」のようなラベルでも止まる。
      長い語を先に並べ、短い語（担当・家族等）で誤って手前で止まらないようにする */
   var LABEL_WORDS = ["緊急連絡先住所","緊急連絡先電話番号","緊急連絡先氏名","緊急連絡先",
-    "計画作成担当者","サービス管理責任者","相談支援専門員","障害支援区分","支援区分",
+    "計画作成担当者","サービス管理責任者","相談支援専門員","障害支援区分","支援区分","利用事業所","事業所名","施設名","サービス名",
     "受給者証番号","受給者証","メールアドレス","携帯電話番号","携帯電話","電話番号",
     "生年月日","郵便番号","家族構成","担当者","主治医","保護者","利用者","申請者",
     "フリガナ","ふりがな","続柄","関係","備考","連絡先","現住所","所在地","住所",
